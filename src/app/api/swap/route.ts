@@ -58,24 +58,47 @@ export async function GET(req: Request) {
   }
 
   if (action === 'quote') {
-    const fromChain = searchParams.get('fromChain');
-    const toChain = searchParams.get('toChain');
-    const fromToken = searchParams.get('fromToken');
-    const toToken = searchParams.get('toToken');
-    const fromAmount = searchParams.get('fromAmount');
-    const fromAddress = searchParams.get('fromAddress');
+    const fromChain = searchParams.get('fromChain')?.trim() ?? '';
+    const toChain = searchParams.get('toChain')?.trim() ?? '';
+    const fromToken = searchParams.get('fromToken')?.trim() ?? '';
+    const toToken = searchParams.get('toToken')?.trim() ?? '';
+    const fromAmount = searchParams.get('fromAmount')?.trim() ?? '';
+    const fromAddress = searchParams.get('fromAddress')?.trim() ?? '';
+    const toAddress = searchParams.get('toAddress')?.trim() ?? '';
 
     if (!fromChain || !toChain || !fromToken || !toToken || !fromAmount || !fromAddress) {
       return NextResponse.json({ error: 'Missing required quote parameters' }, { status: 400 });
     }
+    if (!/^\d+$/.test(fromChain) || !/^\d+$/.test(toChain) || !getChainById(Number(fromChain)) || !getChainById(Number(toChain))) {
+      return NextResponse.json({ error: 'Valid fromChain and toChain are required' }, { status: 400 });
+    }
+    if (!/^\d+$/.test(fromAmount) || BigInt(fromAmount) <= 0n) {
+      return NextResponse.json({ error: 'Invalid fromAmount' }, { status: 400 });
+    }
     if (!ethers.isAddress(fromAddress)) {
       return NextResponse.json({ error: 'Invalid fromAddress' }, { status: 400 });
+    }
+    if (!ethers.isAddress(fromToken) || !ethers.isAddress(toToken)) {
+      return NextResponse.json({ error: 'Invalid token address' }, { status: 400 });
+    }
+    if (toAddress && !ethers.isAddress(toAddress)) {
+      return NextResponse.json({ error: 'Invalid toAddress' }, { status: 400 });
+    }
+    // Never route same-chain + same-token transfers through LI.FI — standard Send is 0% fee.
+    if (fromChain === toChain && fromToken.toLowerCase() === toToken.toLowerCase()) {
+      return NextResponse.json(
+        { error: 'Same chain and same token — use standard Send (0% fee)' },
+        { status: 400 }
+      );
     }
 
     const params = new URLSearchParams({
       fromChain, toChain, fromToken, toToken, fromAmount, fromAddress,
       slippage: '0.005',
     });
+    if (toAddress) {
+      params.set('toAddress', toAddress);
+    }
     // Skip integrator fee on zkSync Era (324): Safe CREATE2 treasury address is not deployable on EraVM.
     const isZkSync = fromChain === '324' || toChain === '324';
     if (process.env.LIFI_INTEGRATOR && process.env.LIFI_FEE && !isZkSync) {

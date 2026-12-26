@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import type { Chain } from '@/lib/chains';
+import { getChainById, type Chain } from '@/lib/chains';
 import type { Contact } from '@/lib/address-book';
 import type { CustomChain } from '@/lib/custom-chains';
 import type { CustomToken } from '@/lib/custom-tokens';
@@ -137,6 +137,14 @@ export function DashboardModals(props: DashboardModalsProps) {
     onAddContact, onDeleteContact, handleNonEvmSend, onRefresh,
   } = props;
 
+  const [swapPreset, setSwapPreset] = useState<{
+    initialMode?: 'swap' | 'bridge';
+    initialFromChainId?: number;
+    initialToAddress?: string;
+    initialAmount?: string;
+  } | null>(null);
+  const [sendPresetTo, setSendPresetTo] = useState('');
+
   return (
     <>
       {showSend && (
@@ -144,11 +152,54 @@ export function DashboardModals(props: DashboardModalsProps) {
           tokens={tokens}
           prices={prices}
           defaultChain={selectedChain}
-          onClose={() => setShowSend(false)}
+          initialTo={sendPresetTo}
+          onClose={() => {
+            setShowSend(false);
+            setSendPresetTo('');
+          }}
           activeLedger={activeLedger}
+          onOpenBridge={
+            !selectedNonEvm
+              ? (preset) => {
+                  setSwapPreset({
+                    initialMode: 'bridge',
+                    initialFromChainId: preset.fromChainId,
+                    initialToAddress: preset.toAddress,
+                    initialAmount: preset.amount,
+                  });
+                  setShowSend(false);
+                  setShowSwap(true);
+                }
+              : undefined
+          }
         />
       )}
-      {showSwap && !selectedNonEvm && <SwapModal onClose={() => setShowSwap(false)} activeLedger={activeLedger} />}
+      {showSwap && !selectedNonEvm && (
+        <SwapModal
+          onClose={() => {
+            setShowSwap(false);
+            setSwapPreset(null);
+          }}
+          activeLedger={activeLedger}
+          initialMode={swapPreset?.initialMode}
+          initialFromChainId={swapPreset?.initialFromChainId}
+          initialToAddress={swapPreset?.initialToAddress}
+          initialAmount={swapPreset?.initialAmount}
+          onSwitchToSend={(preset) => {
+            setShowSwap(false);
+            setSwapPreset(null);
+            if (preset?.toAddress) setSendPresetTo(preset.toAddress);
+            if (preset?.chainId) {
+              const targetChain = getChainById(preset.chainId);
+              if (targetChain) {
+                setSelectedChain(targetChain);
+                setManualChain(targetChain);
+              }
+            }
+            setShowSend(true);
+          }}
+        />
+      )}
       {showLedger && (
         <LedgerConnectModal
           onConnect={(entry) => {

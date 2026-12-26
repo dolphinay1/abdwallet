@@ -17,14 +17,18 @@ export function SendModal({
   defaultChain,
   onClose,
   activeLedger,
+  initialTo,
+  onOpenBridge,
 }: {
   tokens: TokenBalance[];
   prices: Record<string, number>;
   defaultChain: Chain;
   onClose: () => void;
   activeLedger?: LedgerEntry | null;
+  initialTo?: string;
+  onOpenBridge?: (preset: { fromChainId: number; toAddress: string; amount: string }) => void;
 }) {
-  const f = useSendForm({ tokens, defaultChain, activeLedger });
+  const f = useSendForm({ tokens, defaultChain, activeLedger, initialTo });
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -81,6 +85,8 @@ export function SendModal({
           borderRadius: '2rem',
           width: 420,
           maxWidth: '94vw',
+          maxHeight: '92vh',
+          overflowY: 'auto',
           padding: '28px',
         }}
       >
@@ -322,6 +328,62 @@ export function SendModal({
                   </button>
                 );
               })()}
+
+            {f.status !== 'confirm' && onOpenBridge && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenBridge({
+                    fromChainId: f.selectedChain.id,
+                    toAddress: f.to.trim(),
+                    amount: parseFloat(f.amountStr) > 0 ? f.amountStr : '',
+                  })
+                }
+                style={{
+                  background: 'transparent',
+                  color: '#2b2d33',
+                  border: '1px solid rgba(43,45,51,0.18)',
+                  borderRadius: '1rem',
+                  padding: '10px 14px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
+                  marginTop: 2,
+                  transition: 'all 0.15s',
+                }}
+              >
+                <span
+                  className="sf-display-black"
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 900,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.06em',
+                    color: '#23262b',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: 15 }}>swap_horiz</span>
+                  Sweep / Bridge to Another Chain
+                </span>
+                <span
+                  className="sf-bold"
+                  style={{
+                    fontSize: 9,
+                    fontWeight: 700,
+                    color: '#64748b',
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  0.40% routing fee · cross-chain or token swap
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, Check, ArrowDownUp, Zap, AlertTriangle } from 'lucide-react';
 import { Button, Input } from '@heroui/react';
 import { upperEn } from '@/lib/text';
@@ -9,8 +9,11 @@ import { CHAINS, Chain } from '@/lib/chains';
 import { ephemeralSign } from '@/lib/signer';
 import { ledgerSign, LedgerEntry } from '@/lib/ledger';
 import { getProvider } from '@/lib/provider';
+import { fetchTokenBalances } from '@/lib/tokens';
+import { loadContacts, type Contact } from '@/lib/address-book';
 import { ethers } from 'ethers';
-import { scanToken, type TokenRisk, riskColor, riskBg } from '@/lib/security-scan';
+import { scanToken, scanAddress, type TokenRisk, type AddressRisk, riskColor, riskBg } from '@/lib/security-scan';
+import type { TokenBalance } from '@/components/dashboard/types';
 
 // LiFi-supported chain IDs that we also have in CHAINS
 const SWAP_CHAIN_IDS = new Set([1, 10, 56, 137, 324, 8453, 42161, 43114, 59144, 81457, 534352]);
@@ -21,6 +24,9 @@ const ERC20_APPROVE_ABI = [
   'function allowance(address owner, address spender) view returns (uint256)',
   'function approve(address spender, uint256 amount) returns (bool)',
 ];
+
+const ZERO_ADDR = ethers.ZeroAddress;
+const BRIDGE_RESERVE_GAS_LIMIT = 350_000n;
 
 interface LifiToken {
   address: string;
@@ -37,6 +43,7 @@ interface LifiQuote {
     toToken: LifiToken;
     fromAmount: string;
     slippage: number;
+    toAddress?: string;
   };
   estimate: {
     toAmount: string;
@@ -56,28 +63,68 @@ interface LifiQuote {
 
 type SwapStatus = 'idle' | 'quoting' | 'approving' | 'confirm' | 'signing' | 'sending' | 'done' | 'error';
 
-function TokenPicker({ chainId, value, onChange, label }: {
+export interface SwapModalProps {
+  onClose: () => void;
+  activeLedger?: LedgerEntry | null;
+  initialMode?: 'swap' | 'bridge';
+  initialFromChainId?: number;
+  initialToAddress?: string;
+  initialAmount?: string;
+  onSwitchToSend?: (preset?: { chainId?: number; toAddress?: string }) => void;
+}
+
+function pickDefaultToChain(fromChainId: number): Chain {
+  if (fromChainId !== 8453) {
+    const base = SWAP_CHAINS.find(c => c.id === 8453);
+    if (base) return base;
+  }
+  const arb = SWAP_CHAINS.find(c => c.id === 42161 && c.id !== fromChainId);
+  if (arb) return arb;
+  return SWAP_CHAINS.find(c => c.id !== fromChainId) ?? SWAP_CHAINS[0];
+}
+
+function trimDecimalString(raw: string, maxDecimals = 8): string {
+  if (!raw.includes('.')) return raw;
+  const [whole, frac] = raw.split('.');
+  const sliced = frac.slice(0, maxDecimals).replace(/0+$/, '');
+  return sliced ? `${whole}.${sliced}` : whole;
+}
+
+function shortAddr(addr: string): string {
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+}
+
+function TokenPicker({ chainId, value, onChange, label, onTokensLoaded }: {
   chainId: number;
   value: LifiToken | null;
   onChange: (t: LifiToken) => void;
   label: string;
+  onTokensLoaded?: (list: LifiToken[]) => void;
 }) {
   const [tokens, setTokens] = useState<LifiToken[]>([]);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const onLoadedRef = useRef(onTokensLoaded);
+  onLoadedRef.current = onTokensLoaded;
 
   useEffect(() => {
     if (!chainId) return;
+    let active = true;
     setLoading(true);
     fetch(`/api/swap?action=tokens&chainId=${chainId}`)
       .then(r => r.json())
       .then(d => {
-        const list: LifiToken[] = d.tokens?.[chainId] ?? [];
-        setTokens(list.slice(0, 200)); // cap at 200 to avoid enormous lists
+        if (!active) return;
+        const list: LifiToken[] = (d.tokens?.[chainId] ?? []).slice(0, 200);
+        setTokens(list);
+        onLoadedRef.current?.(list);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
   }, [chainId]);
 
   const filtered = search
@@ -92,12 +139,13 @@ function TokenPicker({ chainId, value, onChange, label }: {
     padding: '10px 14px', boxShadow: 'inset 3px 3px 6px rgba(166,177,198,0.5), inset -3px -3px 6px rgba(255,255,255,0.9)',
     display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer',
     width: '100%',
+    border: 'none',
   };
 
   return (
     <div style={{ position: 'relative' }}>
       <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 6 }}>{label}</p>
-      <button onClick={() => setOpen(o => !o)} style={box}>
+      <button type="button" onClick={() => setOpen(o => !o)} style={box}>
         {value ? (
           <>
             {value.logoURI && (
@@ -146,6 +194,7 @@ function TokenPicker({ chainId, value, onChange, label }: {
             )}
             {filtered.map(t => (
               <button
+                type="button"
                 key={`${t.chainId}-${t.address}`}
                 onClick={() => { onChange(t); setOpen(false); setSearch(''); }}
                 style={{ width: '100%', background: 'none', border: 'none', padding: '9px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', textAlign: 'left' }}
@@ -166,14 +215,37 @@ function TokenPicker({ chainId, value, onChange, label }: {
   );
 }
 
-export function SwapModal({ onClose, activeLedger }: { onClose: () => void; activeLedger?: LedgerEntry | null }) {
+export function SwapModal({
+  onClose,
+  activeLedger,
+  initialMode = 'swap',
+  initialFromChainId,
+  initialToAddress = '',
+  initialAmount = '',
+  onSwitchToSend,
+}: SwapModalProps) {
   const wallet = useWallet();
 
-  const [fromChain, setFromChain] = useState<Chain>(SWAP_CHAINS[0]);
-  const [toChain, setToChain] = useState<Chain>(SWAP_CHAINS[1] ?? SWAP_CHAINS[0]);
+  const resolvedInitialFrom =
+    SWAP_CHAINS.find(c => c.id === initialFromChainId) ?? SWAP_CHAINS[0];
+  const resolvedInitialTo = pickDefaultToChain(resolvedInitialFrom.id);
+
+  const [mode, setMode] = useState<'swap' | 'bridge'>(initialMode);
+  const [fromChain, setFromChain] = useState<Chain>(resolvedInitialFrom);
+  const [toChain, setToChain] = useState<Chain>(resolvedInitialTo);
   const [fromToken, setFromToken] = useState<LifiToken | null>(null);
   const [toToken, setToToken] = useState<LifiToken | null>(null);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initialAmount);
+  const [useCustomRecipient, setUseCustomRecipient] = useState(
+    initialMode === 'bridge' || Boolean(initialToAddress.trim())
+  );
+  const [toAddress, setToAddress] = useState(initialToAddress);
+  const [contacts] = useState<Contact[]>(() => loadContacts());
+  const [contactOpen, setContactOpen] = useState(false);
+
+  const [sourceBalances, setSourceBalances] = useState<TokenBalance[]>([]);
+  const [maxLoading, setMaxLoading] = useState(false);
+
   const [quote, setQuote] = useState<LifiQuote | null>(null);
   const [status, setStatus] = useState<SwapStatus>('idle');
   const [errMsg, setErrMsg] = useState('');
@@ -181,10 +253,22 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
   const [approveTxHash, setApproveTxHash] = useState('');
   const [fromTokenRisk, setFromTokenRisk] = useState<TokenRisk | null>(null);
   const [toTokenRisk, setToTokenRisk] = useState<TokenRisk | null>(null);
+  const [addrRisk, setAddrRisk] = useState<AddressRisk | null>(null);
   const [riskDismissed, setRiskDismissed] = useState(false);
 
+  const sourceBalancesRef = useRef<TokenBalance[]>([]);
+  sourceBalancesRef.current = sourceBalances;
+  const fromTokenRef = useRef<LifiToken | null>(null);
+  fromTokenRef.current = fromToken;
+  const toTokenRef = useRef<LifiToken | null>(null);
+  toTokenRef.current = toToken;
+  const modeRef = useRef<'swap' | 'bridge'>(mode);
+  modeRef.current = mode;
+
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape' && status !== 'signing' && status !== 'sending' && status !== 'approving') onClose(); };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && status !== 'signing' && status !== 'sending' && status !== 'approving') onClose();
+    };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [onClose, status]);
@@ -193,28 +277,182 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
   useEffect(() => { setFromToken(null); }, [fromChain.id]);
   useEffect(() => { setToToken(null); }, [toChain.id]);
 
+  // Load live source balances for MAX button & smart default token selection
+  useEffect(() => {
+    if (!wallet.activeAddress) {
+      setSourceBalances([]);
+      return;
+    }
+    let active = true;
+    fetchTokenBalances(wallet.activeAddress, fromChain.id)
+      .then((list) => {
+        if (active) setSourceBalances(list);
+      })
+      .catch(() => {
+        if (active) setSourceBalances([]);
+      });
+    return () => { active = false; };
+  }, [fromChain.id, wallet.activeAddress]);
+
+  const handleFromTokensLoaded = useCallback((list: LifiToken[]) => {
+    if (list.length === 0 || fromTokenRef.current) return;
+    const bals = sourceBalancesRef.current;
+    const withBal = list.find(t => {
+      const isNative = t.address.toLowerCase() === ZERO_ADDR;
+      const match = bals.find(b =>
+        isNative
+          ? b.contractAddress === 'native'
+          : b.contractAddress?.toLowerCase() === t.address.toLowerCase()
+      );
+      return match && parseFloat(match.balance || '0') > 0;
+    });
+    const native = list.find(t => t.address.toLowerCase() === ZERO_ADDR);
+    setFromToken(withBal ?? native ?? list[0]);
+  }, []);
+
+  const handleToTokensLoaded = useCallback((list: LifiToken[]) => {
+    if (list.length === 0 || toTokenRef.current) return;
+    const usdc = list.find(t => t.symbol.toUpperCase() === 'USDC');
+    const native = list.find(t => t.address.toLowerCase() === ZERO_ADDR);
+    if (modeRef.current === 'bridge') {
+      setToToken(usdc ?? native ?? list[0]);
+      return;
+    }
+    const isFromNative = !fromTokenRef.current || fromTokenRef.current.address.toLowerCase() === ZERO_ADDR;
+    setToToken(isFromNative ? (usdc ?? native ?? list[0]) : (native ?? usdc ?? list[0]));
+  }, []);
+
   // Scan tokens for security risks when selected
   useEffect(() => {
     setFromTokenRisk(null); setRiskDismissed(false);
-    if (!fromToken || fromToken.address === '0x0000000000000000000000000000000000000000') return;
+    if (!fromToken || fromToken.address === ZERO_ADDR) return;
     scanToken(fromChain.id, fromToken.address).then(setFromTokenRisk).catch(() => {});
   }, [fromToken?.address, fromChain.id]);
 
   useEffect(() => {
     setToTokenRisk(null); setRiskDismissed(false);
-    if (!toToken || toToken.address === '0x0000000000000000000000000000000000000000') return;
+    if (!toToken || toToken.address === ZERO_ADDR) return;
     scanToken(toChain.id, toToken.address).then(setToTokenRisk).catch(() => {});
   }, [toToken?.address, toChain.id]);
 
+  // Scan custom destination address with GoPlus
+  useEffect(() => {
+    setAddrRisk(null);
+    setRiskDismissed(false);
+    const trimmed = toAddress.trim();
+    if (!useCustomRecipient || !ethers.isAddress(trimmed)) return;
+    const timer = setTimeout(() => {
+      scanAddress(trimmed).then(setAddrRisk).catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [toAddress, useCustomRecipient]);
+
+  const handleModeSwitch = (nextMode: 'swap' | 'bridge') => {
+    setMode(nextMode);
+    setErrMsg('');
+    if (nextMode === 'bridge') {
+      setUseCustomRecipient(true);
+      if (toChain.id === fromChain.id) {
+        setToChain(pickDefaultToChain(fromChain.id));
+      }
+    } else if (!toAddress.trim()) {
+      setUseCustomRecipient(false);
+    }
+  };
+
+  // Match selected fromToken balance on source chain
+  const matchedBalance = fromToken
+    ? sourceBalances.find(b =>
+        fromToken.address.toLowerCase() === ZERO_ADDR
+          ? b.contractAddress === 'native'
+          : b.contractAddress?.toLowerCase() === fromToken.address.toLowerCase()
+      )
+    : undefined;
+  const fromBalStr = matchedBalance?.balance ?? '0';
+  const fromBalNum = parseFloat(fromBalStr) || 0;
+
+  const handleMax = async () => {
+    if (!fromToken || !matchedBalance || fromBalNum <= 0) return;
+    setErrMsg('');
+    const isNative = fromToken.address.toLowerCase() === ZERO_ADDR;
+    if (!isNative) {
+      setAmount(trimDecimalString(fromBalStr, Math.min(fromToken.decimals, 8)));
+      return;
+    }
+
+    setMaxLoading(true);
+    try {
+      const balWei = ethers.parseUnits(fromBalStr, fromToken.decimals);
+      let feePrice = ethers.parseUnits('1.5', 'gwei');
+      try {
+        const feeData = await getProvider(fromChain.id).getFeeData();
+        feePrice = feeData.maxFeePerGas ?? feeData.gasPrice ?? feePrice;
+      } catch {
+        // Use conservative fallback fee estimate when RPC fee fetch fails
+      }
+      const gasReserve = (feePrice * BRIDGE_RESERVE_GAS_LIMIT * 13n) / 10n;
+      const spendable = balWei - gasReserve;
+      if (spendable <= 0n) {
+        setErrMsg('Balance is too low to cover network gas for bridging');
+        return;
+      }
+      setAmount(trimDecimalString(ethers.formatUnits(spendable, fromToken.decimals), 8));
+    } catch {
+      setErrMsg('Could not calculate MAX amount');
+    } finally {
+      setMaxLoading(false);
+    }
+  };
+
+  const trimmedToAddr = toAddress.trim();
+  const hasInvalidToAddress = useCustomRecipient && trimmedToAddr.length > 0 && !ethers.isAddress(trimmedToAddr);
+  const effectiveRecipient = useCustomRecipient && trimmedToAddr ? trimmedToAddr : (wallet.activeAddress ?? '');
+  const isExternalRecipient = Boolean(
+    effectiveRecipient &&
+    wallet.activeAddress &&
+    effectiveRecipient.toLowerCase() !== wallet.activeAddress.toLowerCase()
+  );
+  const matchedContact = isExternalRecipient
+    ? contacts.find(c => c.address.toLowerCase() === effectiveRecipient.toLowerCase())
+    : undefined;
+
+  // Rule 3: Never route same-chain + same-token through LI.FI
+  const isSameChainSameToken = Boolean(
+    fromToken &&
+    toToken &&
+    fromChain.id === toChain.id &&
+    fromToken.address.toLowerCase() === toToken.address.toLowerCase()
+  );
+  const isZkSync = fromChain.id === 324 || toChain.id === 324;
+  const isBridgeAction = mode === 'bridge' || isExternalRecipient || fromChain.id !== toChain.id;
+
   const getQuote = useCallback(async () => {
     if (!fromToken || !toToken || !amount || !wallet.activeAddress) return;
-    const amountNum = parseFloat(amount);
-    if (!amountNum || isNaN(amountNum) || amountNum <= 0) { setErrMsg('Invalid amount'); return; }
+    if (isSameChainSameToken) {
+      setErrMsg('Same chain and same token — use standard Send (0% fee)');
+      return;
+    }
+    if (hasInvalidToAddress) {
+      setErrMsg('Invalid destination address');
+      return;
+    }
+
+    let fromAmountWei: string;
+    try {
+      const parsed = ethers.parseUnits(amount.trim(), fromToken.decimals);
+      if (parsed <= 0n) {
+        setErrMsg('Invalid amount');
+        return;
+      }
+      fromAmountWei = parsed.toString();
+    } catch {
+      setErrMsg('Invalid amount');
+      return;
+    }
 
     setStatus('quoting'); setErrMsg(''); setQuote(null);
 
     try {
-      const fromAmountWei = BigInt(Math.floor(amountNum * 10 ** fromToken.decimals)).toString();
       const params = new URLSearchParams({
         action: 'quote',
         fromChain: fromChain.id.toString(),
@@ -224,6 +462,9 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
         fromAmount: fromAmountWei,
         fromAddress: wallet.activeAddress,
       });
+      if (useCustomRecipient && trimmedToAddr) {
+        params.set('toAddress', trimmedToAddr);
+      }
       const res = await fetch(`/api/swap?${params}`);
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error ?? 'Quote failed');
@@ -233,7 +474,10 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
       setErrMsg(e instanceof Error ? e.message : 'Quote failed');
       setStatus('error');
     }
-  }, [fromToken, toToken, amount, wallet.activeAddress, fromChain.id, toChain.id]);
+  }, [
+    fromToken, toToken, amount, wallet.activeAddress, fromChain.id, toChain.id,
+    isSameChainSameToken, hasInvalidToAddress, useCustomRecipient, trimmedToAddr,
+  ]);
 
   const executeSwap = async () => {
     if (!quote?.transactionRequest || !wallet.activeAddress || (!wallet.scatteredKeyStore && !activeLedger)) return;
@@ -260,7 +504,7 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
     }
 
     // Check if ERC-20 approval needed
-    const isNativeFrom = fromToken?.address === '0x0000000000000000000000000000000000000000';
+    const isNativeFrom = fromToken?.address === ZERO_ADDR;
     if (!isNativeFrom && quote.estimate.approvalAddress && fromToken) {
       setStatus('approving');
       try {
@@ -293,7 +537,6 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
           }
           setApproveTxHash(typeof approveSent === 'string' ? approveSent : '');
           nextNonce += 1;
-          // Wait ~12s for approval to mine, then sync pending nonce
           await new Promise(r => setTimeout(r, 12000));
           try {
             const pendingNonce = await provider.getTransactionCount(wallet.activeAddress, 'pending');
@@ -353,9 +596,11 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
       <div className="popup-enter" style={{ background: '#e4e6ee', boxShadow: '9px 9px 18px rgba(166,177,198,0.55), -9px -9px 18px rgba(255,255,255,0.9)', borderRadius: '2rem', width: 440, maxWidth: '94vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '22px 24px 16px', borderBottom: '1px solid rgba(166,177,198,0.07)', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '22px 24px 14px', borderBottom: '1px solid rgba(166,177,198,0.07)', flexShrink: 0 }}>
           <div>
-            <span className="sf-display-black" style={{ color: '#1e293b', fontSize: 22, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.02em' }}>Swap</span>
+            <span className="sf-display-black" style={{ color: '#1e293b', fontSize: 20, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+              {mode === 'bridge' ? 'Sweep / Bridge' : 'Swap'}
+            </span>
             <span className="sf-bold" style={{ color: '#64748b', fontSize: 11, fontWeight: 700, marginLeft: 10, letterSpacing: '0.06em' }}>via LiFi</span>
           </div>
           <Button isIconOnly size="sm" variant="flat" radius="lg" isDisabled={isBusy} onPress={onClose} className="text-[#23262b]">
@@ -363,7 +608,7 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
           </Button>
         </div>
 
-        <div style={{ overflowY: 'auto', flex: 1, padding: '20px 24px' }}>
+        <div style={{ overflowY: 'auto', flex: 1, padding: '16px 24px 20px' }}>
 
           {/* ── Done ── */}
           {status === 'done' && (
@@ -371,7 +616,14 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
               <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(43,45,51,0.1)', border: '2px solid rgba(43,45,51,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Check size={28} style={{ color: '#2b2d33' }} />
               </div>
-              <span className="russo-one-regular" style={{ color: '#23262b', fontSize: 20, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.02em' }}>Swap Sent!</span>
+              <span className="russo-one-regular" style={{ color: '#23262b', fontSize: 20, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                {isBridgeAction ? 'Bridge Sent!' : 'Swap Sent!'}
+              </span>
+              {isExternalRecipient && (
+                <p className="sf-bold" style={{ color: '#64748b', fontSize: 11, margin: 0, textAlign: 'center' }}>
+                  To: {matchedContact ? `${matchedContact.name} (${shortAddr(effectiveRecipient)})` : shortAddr(effectiveRecipient)} on {toChain.name}
+                </p>
+              )}
               <span style={{ color: '#23262b', fontSize: 9, fontFamily: "var(--font-sf-mono), 'SF Mono', monospace", wordBreak: 'break-all', textAlign: 'center' }}>{txHash}</span>
               <a href={`${fromChain.explorerUrl}/tx/${txHash}`} target="_blank" rel="noopener noreferrer"
                 style={{ color: '#2b2d33', fontSize: 12, fontWeight: 700 }}>
@@ -394,20 +646,60 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                 {status === 'quoting' ? 'Getting best route…'
                   : status === 'approving' ? 'Approving token spend…'
                   : status === 'signing' ? (activeLedger ? 'Check your Ledger and confirm…' : 'Signing transaction…')
-                  : 'Broadcasting swap…'}
+                  : isBridgeAction ? 'Broadcasting bridge…' : 'Broadcasting swap…'}
               </span>
             </div>
           )}
 
           {/* ── Idle / form ── */}
           {status === 'idle' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Mode Switcher */}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  padding: 4,
+                  borderRadius: '1rem',
+                  background: '#e4e6ee',
+                  boxShadow: 'inset 3px 3px 6px rgba(166,177,198,0.45), inset -3px -3px 6px rgba(255,255,255,0.85)',
+                }}
+              >
+                {([
+                  { id: 'swap', label: 'Swap' },
+                  { id: 'bridge', label: 'Sweep / Bridge' },
+                ] as const).map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleModeSwitch(tab.id)}
+                    className="sf-display-black"
+                    style={{
+                      flex: 1,
+                      padding: '8px 10px',
+                      borderRadius: '0.75rem',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: 11,
+                      fontWeight: 900,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.06em',
+                      background: mode === tab.id ? '#2b2d33' : 'transparent',
+                      color: mode === tab.id ? '#f5f6fa' : '#64748b',
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
               {/* From chain */}
               <div style={box}>
                 <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 8 }}>From chain</p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {SWAP_CHAINS.map(c => (
-                    <button key={c.id} onClick={() => setFromChain(c)}
+                    <button type="button" key={c.id} onClick={() => setFromChain(c)}
                       style={{ padding: '5px 10px', borderRadius: 20, fontSize: 10, fontWeight: 700, cursor: 'pointer', border: c.id === fromChain.id ? '1.5px solid #2b2d33' : '1px solid rgba(166,177,198,0.08)', background: c.id === fromChain.id ? '#2b2d33' : 'transparent', color: c.id === fromChain.id ? '#f5f6fa' : '#8a8f98', transition: 'all 0.15s' }}>
                       {c.shortName}
                     </button>
@@ -416,11 +708,46 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
               </div>
 
               {/* From token */}
-              <TokenPicker chainId={fromChain.id} value={fromToken} onChange={setFromToken} label="You Pay" />
+              <TokenPicker
+                chainId={fromChain.id}
+                value={fromToken}
+                onChange={setFromToken}
+                label="You Pay"
+                onTokensLoaded={handleFromTokensLoaded}
+              />
 
               {/* Amount */}
               <div style={box}>
-                <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 6 }}>Amount</p>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.12em', margin: 0 }}>Amount</p>
+                  {fromToken && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>
+                        Bal: {fromBalNum > 0 && fromBalNum < 0.000001 ? '< 0.000001' : trimDecimalString(fromBalStr, 6)} {fromToken.symbol}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleMax}
+                        disabled={maxLoading || fromBalNum <= 0}
+                        className="russo-one-regular"
+                        style={{
+                          fontSize: 9,
+                          fontWeight: 400,
+                          color: '#2b2d33',
+                          background: 'rgba(43,45,51,0.08)',
+                          border: '1px solid rgba(43,45,51,0.2)',
+                          borderRadius: 6,
+                          padding: '2px 7px',
+                          cursor: maxLoading || fromBalNum <= 0 ? 'not-allowed' : 'pointer',
+                          opacity: maxLoading || fromBalNum <= 0 ? 0.5 : 1,
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        {maxLoading ? '…' : 'Max'}
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <Input
                   type="number"
                   variant="flat"
@@ -456,7 +783,7 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                 <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 8 }}>To chain</p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {SWAP_CHAINS.map(c => (
-                    <button key={c.id} onClick={() => setToChain(c)}
+                    <button type="button" key={c.id} onClick={() => setToChain(c)}
                       style={{ padding: '5px 10px', borderRadius: 20, fontSize: 10, fontWeight: 700, cursor: 'pointer', border: c.id === toChain.id ? '1.5px solid #2b2d33' : '1px solid rgba(166,177,198,0.08)', background: c.id === toChain.id ? '#2b2d33' : 'transparent', color: c.id === toChain.id ? '#f5f6fa' : '#8a8f98', transition: 'all 0.15s' }}>
                       {c.shortName}
                     </button>
@@ -465,11 +792,180 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
               </div>
 
               {/* To token */}
-              <TokenPicker chainId={toChain.id} value={toToken} onChange={setToToken} label="You Receive" />
+              <TokenPicker
+                chainId={toChain.id}
+                value={toToken}
+                onChange={setToToken}
+                label="You Receive"
+                onTokensLoaded={handleToTokensLoaded}
+              />
+
+              {/* Destination Wallet (always shown in bridge mode, opt-in toggle in swap mode) */}
+              {mode === 'swap' && !useCustomRecipient ? (
+                <button
+                  type="button"
+                  onClick={() => setUseCustomRecipient(true)}
+                  className="sf-bold"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#64748b',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.06em',
+                    cursor: 'pointer',
+                    alignSelf: 'flex-start',
+                    padding: '2px 4px',
+                  }}
+                >
+                  + Send to another wallet
+                </button>
+              ) : (
+                <div style={{ ...box, position: 'relative' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.12em', margin: 0 }}>
+                      Destination Wallet (Main Wallet / Recipient)
+                    </p>
+                    {contacts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setContactOpen(o => !o)}
+                        className="russo-one-regular"
+                        style={{
+                          fontSize: 8.5,
+                          color: '#2b2d33',
+                          background: 'rgba(43,45,51,0.08)',
+                          border: '1px solid rgba(43,45,51,0.2)',
+                          borderRadius: 6,
+                          padding: '2px 6px',
+                          cursor: 'pointer',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        Contacts
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={toAddress}
+                    onChange={(e) => {
+                      setToAddress(e.target.value);
+                      setContactOpen(false);
+                    }}
+                    placeholder="0x... (leave blank for this wallet)"
+                    autoComplete="off"
+                    style={{
+                      width: '100%',
+                      background: 'transparent',
+                      border: 'none',
+                      outline: 'none',
+                      color: hasInvalidToAddress ? '#b91c1c' : '#23262b',
+                      fontSize: 12,
+                      fontFamily: "var(--font-sf-mono), 'SF Mono', monospace",
+                    }}
+                  />
+                  {hasInvalidToAddress && (
+                    <p style={{ color: '#b91c1c', fontSize: 10, margin: '6px 0 0', fontWeight: 600 }}>
+                      Invalid destination address
+                    </p>
+                  )}
+                  {contactOpen && contacts.length > 0 && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 6px)',
+                        left: 0,
+                        right: 0,
+                        zIndex: 310,
+                        background: '#e4e6ee',
+                        border: '1px solid rgba(166,177,198,0.18)',
+                        borderRadius: '1rem',
+                        maxHeight: 170,
+                        overflowY: 'auto',
+                        boxShadow: '9px 9px 18px rgba(166,177,198,0.55), -9px -9px 18px rgba(255,255,255,0.9)',
+                      }}
+                    >
+                      {contacts.map(c => (
+                        <button
+                          type="button"
+                          key={c.id}
+                          onClick={() => {
+                            setToAddress(c.address);
+                            setContactOpen(false);
+                          }}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 2,
+                            padding: '8px 12px',
+                            width: '100%',
+                            border: 'none',
+                            background: 'transparent',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <span style={{ fontSize: 12, fontWeight: 700, color: '#23262b' }}>{c.name}</span>
+                          <span style={{ fontSize: 10, color: '#8a8f98', fontFamily: "var(--font-sf-mono), 'SF Mono', monospace" }}>
+                            {shortAddr(c.address)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Rule 3 UI Guard: Same chain + same token */}
+              {isSameChainSameToken && (
+                <div
+                  style={{
+                    background: 'rgba(43,45,51,0.06)',
+                    border: '1px solid rgba(43,45,51,0.18)',
+                    borderRadius: '1rem',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <p className="sf-bold" style={{ color: '#1e293b', fontSize: 11, margin: 0, lineHeight: 1.4 }}>
+                    Same chain &amp; same token — standard Send is 0% fee (no bridge needed).
+                  </p>
+                  {onSwitchToSend && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSwitchToSend({
+                          chainId: fromChain.id,
+                          toAddress: ethers.isAddress(trimmedToAddr) ? trimmedToAddr : undefined,
+                        })
+                      }
+                      className="sf-display-black"
+                      style={{
+                        background: '#2b2d33',
+                        color: '#f5f6fa',
+                        border: 'none',
+                        borderRadius: '0.75rem',
+                        padding: '9px 12px',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Switch to Standard Send (0% fee)
+                    </button>
+                  )}
+                </div>
+              )}
 
               {errMsg && <p style={{ color: '#b91c1c', fontSize: 12, margin: 0 }}>{errMsg}</p>}
 
-              {/* Token security risk warnings */}
+              {/* Token & destination address security risk warnings */}
               {!riskDismissed && (() => {
                 const risks: { label: string; flags: string[]; level: 'danger' | 'warning' }[] = [];
                 if (fromTokenRisk && fromTokenRisk.level !== 'safe' && fromTokenRisk.level !== 'unknown' && fromTokenRisk.flags.length > 0) {
@@ -478,6 +974,9 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                 if (toTokenRisk && toTokenRisk.level !== 'safe' && toTokenRisk.level !== 'unknown' && toTokenRisk.flags.length > 0) {
                   risks.push({ label: `To token (${toToken?.symbol})`, flags: toTokenRisk.flags, level: toTokenRisk.level as 'danger' | 'warning' });
                 }
+                if (addrRisk && addrRisk.level !== 'safe' && addrRisk.level !== 'unknown' && addrRisk.flags.length > 0) {
+                  risks.push({ label: 'Destination wallet risk', flags: addrRisk.flags, level: addrRisk.level as 'danger' | 'warning' });
+                }
                 if (risks.length === 0) return null;
                 const topLevel = risks.some(r => r.level === 'danger') ? 'danger' : 'warning';
                 return (
@@ -485,9 +984,9 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span className="russo-one-regular" style={{ fontSize: 10, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.1em', color: riskColor(topLevel), display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                         {topLevel === 'danger' ? <AlertTriangle size={12} /> : <Zap size={12} />}
-                        {topLevel === 'danger' ? 'Token Risk Detected' : 'Caution'}
+                        {topLevel === 'danger' ? 'Security Risk Detected' : 'Caution'}
                       </span>
-                      <button onClick={() => setRiskDismissed(true)}
+                      <button type="button" onClick={() => setRiskDismissed(true)}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8a8f98', fontSize: 12, padding: '0 2px', lineHeight: 1 }}>✕</button>
                     </div>
                     {risks.map((r, ri) => (
@@ -507,16 +1006,18 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
 
               {(() => {
                 const hasBlockingRisk = !riskDismissed && (
-                  (fromTokenRisk?.level === 'danger' && (fromTokenRisk.flags.length > 0)) ||
-                  (toTokenRisk?.level === 'danger' && (toTokenRisk.flags.length > 0))
+                  (fromTokenRisk?.level === 'danger' && fromTokenRisk.flags.length > 0) ||
+                  (toTokenRisk?.level === 'danger' && toTokenRisk.flags.length > 0) ||
+                  (addrRisk?.level === 'danger' && addrRisk.flags.length > 0)
                 );
+                const disabled = !fromToken || !toToken || !amount || hasBlockingRisk || isSameChainSameToken || hasInvalidToAddress;
                 return (
                   <Button
                     fullWidth
                     radius="lg"
                     color={hasBlockingRisk ? 'danger' : 'primary'}
                     variant={hasBlockingRisk ? 'flat' : 'solid'}
-                    isDisabled={!fromToken || !toToken || !amount || hasBlockingRisk}
+                    isDisabled={disabled}
                     onPress={getQuote}
                     className={`h-14 russo-one-regular tracking-wider ${hasBlockingRisk ? 'text-[11px]' : 'text-[14px]'}`}
                   >
@@ -531,7 +1032,9 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
           {status === 'confirm' && quote && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div style={{ ...box, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 11, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.02em', margin: 0 }}>Swap Preview</p>
+                <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 11, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.02em', margin: 0 }}>
+                  {isBridgeAction ? 'Sweep / Bridge Preview' : 'Swap Preview'}
+                </p>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ flex: 1 }}>
@@ -547,16 +1050,39 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                   </div>
                 </div>
 
-                <div style={{ borderTop: '1px solid rgba(166,177,198,0.06)', paddingTop: 10, display: 'flex', justifyContent: 'space-between' }}>
-                  {gasCostUSD && <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>Gas ~${gasCostUSD}</span>}
-                  <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>~{Math.ceil(durationSec / 60)} min</span>
-                  <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>0.5% slippage</span>
+                {isExternalRecipient && (
+                  <div style={{ borderTop: '1px solid rgba(166,177,198,0.12)', paddingTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div>
+                      <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 8.5, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.1em', margin: 0 }}>
+                        Destination Wallet
+                      </p>
+                      <p style={{ color: '#1e293b', fontSize: 11, fontWeight: 700, margin: '2px 0 0', fontFamily: "var(--font-sf-mono), 'SF Mono', monospace" }}>
+                        {matchedContact ? `${matchedContact.name} · ` : ''}{shortAddr(effectiveRecipient)}
+                      </p>
+                    </div>
+                    <span className="sf-bold" style={{ fontSize: 8.5, fontWeight: 700, color: '#2b2d33', background: 'rgba(43,45,51,0.08)', border: '1px solid rgba(43,45,51,0.2)', borderRadius: 6, padding: '2px 6px', textTransform: 'uppercase' }}>
+                      External Wallet
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ borderTop: '1px solid rgba(166,177,198,0.12)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    {gasCostUSD && <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>Gas ~${gasCostUSD}</span>}
+                    <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>~{Math.ceil(durationSec / 60)} min</span>
+                    <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400 }}>0.5% slippage</span>
+                  </div>
+                  <p className="sf-bold" style={{ color: '#23262b', fontSize: 9.5, fontWeight: 700, margin: 0, textAlign: 'center' }}>
+                    {isZkSync
+                      ? 'ABD Routing Fee: 0% (zkSync) · Standard same-chain Send is 0%'
+                      : 'ABD Routing Fee: 0.40% · Standard same-chain Send is 0%'}
+                  </p>
                 </div>
               </div>
 
-              {!fromToken || fromToken.address !== '0x0000000000000000000000000000000000000000' && quote.estimate.approvalAddress && (
+              {fromToken && fromToken.address !== ZERO_ADDR && quote.estimate.approvalAddress && (
                 <p className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, background: 'rgba(43,45,51,0.06)', border: '1px solid rgba(43,45,51,0.15)', borderRadius: 10, padding: '8px 12px', margin: 0 }}>
-                  Token approval will be sent first (~12s wait), then the swap.
+                  Token approval will be sent first (~12s wait), then the {isBridgeAction ? 'bridge' : 'swap'}.
                 </p>
               )}
               {activeLedger && (
@@ -574,7 +1100,7 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                 </Button>
                 <Button color="primary" radius="lg" onPress={executeSwap}
                   className="h-12 flex-[2] russo-one-regular tracking-wider text-[13px]">
-                  {upperEn('Confirm Swap')}
+                  {upperEn(isBridgeAction ? 'Confirm Sweep / Bridge' : 'Confirm Swap')}
                 </Button>
               </div>
             </div>
@@ -612,7 +1138,7 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
                 lineHeight: 1.45,
               }}
             >
-              0.40% swap routing fee · 0% on sends · network gas goes to the chain
+              0.40% swap/bridge routing fee · 0% on standard sends · network gas goes to the chain
             </p>
             <span className="russo-one-regular" style={{ color: '#8a8f98', fontSize: 9, fontWeight: 400, letterSpacing: '0.04em' }}>Powered by LiFi · Best-route aggregation across 30+ chains</span>
           </div>

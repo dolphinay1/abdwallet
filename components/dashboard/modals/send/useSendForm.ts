@@ -18,13 +18,15 @@ export function useSendForm({
   tokens,
   defaultChain,
   activeLedger,
+  initialTo,
 }: {
   tokens: TokenBalance[];
   defaultChain: Chain;
   activeLedger?: LedgerEntry | null;
+  initialTo?: string;
 }) {
   const wallet = useWallet();
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(initialTo ?? '');
   const [whole, setWhole] = useState('');
   const [dec, setDec] = useState('');
   const [selectedChain, setSelectedChain] = useState<Chain>(defaultChain);

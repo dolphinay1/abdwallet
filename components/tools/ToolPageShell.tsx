@@ -13,7 +13,7 @@ const NAV_ITEMS = [
 ] as const;
 
 interface ToolPageShellProps {
-  activePath: (typeof NAV_ITEMS)[number]['href'] | '/privacy';
+  activePath: (typeof NAV_ITEMS)[number]['href'] | '/privacy' | '/vs-metamask' | '/anti-drainer-guide';
   eyebrow: string;
   title: string;
   subtitle: string;
@@ -86,7 +86,7 @@ export function ToolPageShell({
           <p className="font-semibold">
             ABD Wallet — Non-Custodial Client-Side Security · EVM, Bitcoin, Solana, TRON, Sui +8 Chains
           </p>
-          <div className="flex items-center gap-4 font-bold">
+          <div className="flex flex-wrap items-center justify-center gap-4 font-bold">
             <a
               href="https://github.com/dolphinay1/abdwallet"
               target="_blank"
@@ -94,8 +94,22 @@ export function ToolPageShell({
               className="inline-flex items-center gap-1.5 hover:text-slate-950 underline underline-offset-2"
             >
               <Github className="w-3.5 h-3.5" />
-              Open Source (GitHub)
+              Open Source
             </a>
+            <a
+              href="https://x.com/abdwallet"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-950"
+            >
+              X (@abdwallet)
+            </a>
+            <Link href="/vs-metamask" className="hover:text-slate-950">
+              vs MetaMask
+            </Link>
+            <Link href="/anti-drainer-guide" className="hover:text-slate-950">
+              Anti-Drainer Guide
+            </Link>
             <Link href="/privacy" className="hover:text-slate-950">
               Privacy
             </Link>

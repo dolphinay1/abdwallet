@@ -86,6 +86,16 @@ export default function BurnerWalletPage() {
             <p className="text-slate-600">Create 12 or 24 recovery words locally via Web Crypto CSPRNG.</p>
           </Link>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2">
+          <Link href="/vs-metamask" className="neu-inset p-4 hover:bg-white/50 transition-colors">
+            <div className="font-black text-slate-900 mb-1">ABD Wallet vs MetaMask &amp; Rabby →</div>
+            <p className="text-slate-600">Side-by-side comparison of blast radius, swap fees, and when to use a burner.</p>
+          </Link>
+          <Link href="/anti-drainer-guide" className="neu-inset p-4 hover:bg-white/50 transition-colors">
+            <div className="font-black text-slate-900 mb-1">Anti-Drainer Security Guide →</div>
+            <p className="text-slate-600">4-step playbook against AI phishing lures and stale unlimited approvals.</p>
+          </Link>
+        </div>
       </section>
     </ToolPageShell>
   );

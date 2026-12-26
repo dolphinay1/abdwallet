@@ -48,7 +48,7 @@ export const metadata: Metadata = {
     title: "ABD Wallet — Anonymous Burner & Disposable Multi-Chain Wallet",
     description:
       "Spawn an isolated non-custodial burner wallet in seconds across EVM, Bitcoin, Solana, TRON, and Sui. Built-in tx simulation & GoPlus risk scanner.",
-    images: [{ url: "/og-image.png?v=2", width: 1200, height: 630, alt: "ABD Wallet" }],
+    images: [{ url: "/og-image.png?v=3", width: 1200, height: 630, alt: "ABD Wallet" }],
   },
   twitter: {
     card: "summary_large_image",
@@ -57,7 +57,7 @@ export const metadata: Metadata = {
     title: "ABD Wallet — Anonymous Burner & Disposable Multi-Chain Wallet",
     description:
       "Zero-signup disposable crypto wallet with pre-sign simulation, GoPlus scanner, and client-side AES-256 keys.",
-    images: ["/og-image.png?v=2"],
+    images: ["/og-image.png?v=3"],
   },
   icons: {
     icon: [

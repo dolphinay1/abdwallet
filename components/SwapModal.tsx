@@ -239,21 +239,49 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
     if (!quote?.transactionRequest || !wallet.activeAddress || (!wallet.scatteredKeyStore && !activeLedger)) return;
     const tx = quote.transactionRequest;
 
+    const provider = getProvider(fromChain.id);
+    let nextNonce: number;
+    let maxFeePerGas: bigint;
+    let maxPriorityFeePerGas: bigint;
+    try {
+      const [fetchedNonce, feeData] = await Promise.all([
+        provider.getTransactionCount(wallet.activeAddress, 'latest'),
+        provider.getFeeData(),
+      ]);
+      nextNonce = fetchedNonce;
+      const fallbackGas = tx.gasPrice ? BigInt(tx.gasPrice) : ethers.parseUnits('1.5', 'gwei');
+      maxPriorityFeePerGas = feeData.maxPriorityFeePerGas ?? ethers.parseUnits('0.1', 'gwei');
+      maxFeePerGas = feeData.maxFeePerGas ?? (feeData.gasPrice ? (feeData.gasPrice * 12n) / 10n : fallbackGas);
+      if (maxFeePerGas < maxPriorityFeePerGas) maxFeePerGas = maxPriorityFeePerGas;
+    } catch (e: unknown) {
+      setErrMsg(e instanceof Error ? e.message.slice(0, 140) : 'Failed to load fee data');
+      setStatus('error');
+      return;
+    }
+
     // Check if ERC-20 approval needed
     const isNativeFrom = fromToken?.address === '0x0000000000000000000000000000000000000000';
     if (!isNativeFrom && quote.estimate.approvalAddress && fromToken) {
       setStatus('approving');
       try {
-        const provider = getProvider(fromChain.id);
         const erc20 = new ethers.Contract(fromToken.address, ERC20_APPROVE_ABI, provider);
         const allowance: bigint = await erc20.allowance(wallet.activeAddress, quote.estimate.approvalAddress);
         const needed = BigInt(quote.action.fromAmount);
         if (allowance < needed) {
           const approveTx = await erc20.approve.populateTransaction(quote.estimate.approvalAddress, ethers.MaxUint256);
+          let approveGasLimit = 80000n;
+          try {
+            const est = await provider.estimateGas({ from: wallet.activeAddress, to: fromToken.address, data: approveTx.data });
+            approveGasLimit = (est * 12n) / 10n;
+          } catch {}
           const approveTxRequest: ethers.TransactionRequest = {
             to: fromToken.address,
             data: approveTx.data,
             chainId: fromChain.id,
+            nonce: nextNonce,
+            gasLimit: approveGasLimit,
+            maxFeePerGas,
+            maxPriorityFeePerGas,
           };
           const signedApprove = activeLedger
             ? await ledgerSign(activeLedger.derivationPath, { ...approveTxRequest, from: wallet.activeAddress })
@@ -264,8 +292,13 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
             throw new Error(typeof msg === 'string' ? msg : 'Approve failed');
           }
           setApproveTxHash(typeof approveSent === 'string' ? approveSent : '');
-          // Wait ~12s for approval to mine
+          nextNonce += 1;
+          // Wait ~12s for approval to mine, then sync pending nonce
           await new Promise(r => setTimeout(r, 12000));
+          try {
+            const pendingNonce = await provider.getTransactionCount(wallet.activeAddress, 'pending');
+            nextNonce = Math.max(pendingNonce, nextNonce);
+          } catch {}
         }
       } catch (e: unknown) {
         setErrMsg(e instanceof Error ? e.message : 'Approval failed');
@@ -280,15 +313,16 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
         to: tx.to,
         data: tx.data,
         value: tx.value ? BigInt(tx.value) : 0n,
-        chainId: tx.chainId,
-        ...(tx.gasLimit ? { gasLimit: BigInt(tx.gasLimit) } : {}),
-        ...(tx.gasPrice ? { gasPrice: BigInt(tx.gasPrice) } : {}),
+        chainId: tx.chainId || fromChain.id,
+        nonce: nextNonce,
+        gasLimit: tx.gasLimit ? (BigInt(tx.gasLimit) * 12n) / 10n : 350000n,
+        maxFeePerGas,
+        maxPriorityFeePerGas,
       };
       const signed = activeLedger
         ? await ledgerSign(activeLedger.derivationPath, { ...swapTxRequest, from: wallet.activeAddress })
         : await ephemeralSign(wallet.scatteredKeyStore!, swapTxRequest);
       setStatus('sending');
-      const provider = getProvider(fromChain.id);
       const result = await provider.send('eth_sendRawTransaction', [signed]);
       if (result && typeof result === 'object') {
         const msg = (result as Record<string, unknown>).message;
@@ -303,7 +337,7 @@ export function SwapModal({ onClose, activeLedger }: { onClose: () => void; acti
   };
 
   const toAmountDisplay = quote
-    ? (parseInt(quote.estimate.toAmount) / 10 ** (toToken?.decimals ?? 18)).toFixed(6)
+    ? Number(ethers.formatUnits(quote.estimate.toAmount, toToken?.decimals ?? 18)).toFixed(6)
     : '';
   const gasCostUSD = quote?.estimate.gasCosts?.[0]?.amountUSD;
   const durationSec = quote?.estimate.executionDuration ?? 0;

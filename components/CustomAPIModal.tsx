@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Check, AlertCircle } from 'lucide-react';
-import { CustomAPI, saveCustomAPI, queryBalance } from '@/lib/custom-apis';
+import { X, Check, AlertCircle, Trash2 } from 'lucide-react';
+import { CustomAPI, saveCustomAPI, loadCustomAPIs, deleteCustomAPI, queryBalance } from '@/lib/custom-apis';
 
 interface Props {
   activeAddress: string | null;
   onClose: () => void;
-  onSaved: (api: CustomAPI) => void;
+  onSaved: (api?: CustomAPI) => void;
 }
 
 export function CustomAPIModal({ activeAddress, onClose, onSaved }: Props) {
@@ -23,6 +23,7 @@ export function CustomAPIModal({ activeAddress, onClose, onSaved }: Props) {
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [testResult, setTestResult] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [savedAPIs, setSavedAPIs] = useState<CustomAPI[]>(() => loadCustomAPIs());
 
   const box: React.CSSProperties = {
     background: '#e4e6ee', boxShadow: 'inset 3px 3px 6px rgba(166,177,198,0.5), inset -3px -3px 6px rgba(255,255,255,0.9)', borderRadius: '0.75rem',
@@ -63,11 +64,20 @@ export function CustomAPIModal({ activeAddress, onClose, onSaved }: Props) {
   };
 
   const handleSave = () => {
-    if (!name || !symbol || !balanceEndpoint || !balanceJsonPath) { setErrMsg('Fill all required fields'); return; }
+    if (!name.trim() || !symbol.trim() || !balanceEndpoint.trim() || !balanceJsonPath.trim()) { setErrMsg('Fill all required fields'); return; }
+    if (!balanceEndpoint.trim().startsWith('https://')) { setErrMsg('HTTPS balance endpoint is required'); return; }
+    if (sendEndpoint.trim() && !sendEndpoint.trim().startsWith('https://')) { setErrMsg('HTTPS send endpoint is required'); return; }
     const api = buildAPI();
     saveCustomAPI(api);
+    setSavedAPIs(loadCustomAPIs());
     onSaved(api);
     onClose();
+  };
+
+  const handleDelete = (id: string) => {
+    deleteCustomAPI(id);
+    setSavedAPIs(loadCustomAPIs());
+    onSaved();
   };
 
   return (
@@ -163,6 +173,27 @@ export function CustomAPIModal({ activeAddress, onClose, onSaved }: Props) {
             style={{ background: '#2b2d33', color: '#f5f6fa', border: 'none', borderRadius: '0.75rem', padding: '14px', fontSize: 13, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer', marginTop: 4 }}>
             Save API
           </button>
+
+          {savedAPIs.length > 0 && (
+            <div style={{ marginTop: 8, paddingTop: 12, borderTop: '1px solid rgba(166,177,198,0.2)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="russo-one-regular" style={lbl}>Saved Custom APIs ({savedAPIs.length})</span>
+              {savedAPIs.map(a => (
+                <div key={a.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 10, background: 'rgba(166,177,198,0.08)' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ color: '#23262b', fontSize: 12, fontWeight: 700 }}>{a.name} ({a.symbol})</div>
+                    <div style={{ color: '#64748b', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.balanceEndpoint}</div>
+                  </div>
+                  <button
+                    aria-label={`Delete ${a.name}`}
+                    onClick={() => handleDelete(a.id)}
+                    style={{ background: 'rgba(185,28,28,0.08)', border: '1px solid rgba(185,28,28,0.2)', borderRadius: 8, padding: 6, cursor: 'pointer', color: '#b91c1c', display: 'flex', flexShrink: 0 }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

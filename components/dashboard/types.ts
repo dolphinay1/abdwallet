@@ -146,7 +146,7 @@ export interface ChainTx {
   timestamp: number;
 }
 
-export type NetworkTagKind = 'GASLESS' | 'EOA' | 'NON-EVM' | 'TESTNET';
+export type NetworkTagKind = 'GASLESS' | 'EOA' | 'NON-EVM' | 'TESTNET' | 'CUSTOM';
 
 /**
  * Network classification chips. Same solid capsule as the dApp tags in the
@@ -162,4 +162,5 @@ export const NETWORK_TAG_STYLES: Record<NetworkTagKind, { bg: string; color: str
   EOA: { bg: 'rgba(28, 43, 78, 0.92)', color: '#ffffff' },
   'NON-EVM': { bg: 'rgba(51, 65, 85, 0.90)', color: '#ffffff' },
   TESTNET: { bg: 'rgba(100, 116, 139, 0.88)', color: '#ffffff' },
+  CUSTOM: { bg: 'rgba(15, 118, 110, 0.90)', color: '#ffffff' },
 };

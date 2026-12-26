@@ -1,30 +1,43 @@
 // RPC Proxy-Provider — Block 3
 import { ethers } from 'ethers';
+import { CHAINS } from './chains';
+import { loadCustomChains } from './custom-chains';
 
-// Custom provider pointing to our internal /api/proxy with exponential backoff
+// Custom provider pointing to our internal /api/proxy (or /api/custom-call for user custom chains)
 export class ABDProvider extends ethers.JsonRpcProvider {
   private _chainId: number;
+  private _customRpcUrl?: string;
 
-  constructor(chainId = 1) {
+  constructor(chainId = 1, customRpcUrl?: string) {
     const network = ethers.Network.from(chainId);
     super('/api/proxy', network, { staticNetwork: network, batchMaxCount: 1 });
     this._chainId = chainId;
+    this._customRpcUrl = customRpcUrl;
   }
 
   async _detectNetwork(): Promise<ethers.Network> {
     return ethers.Network.from(this._chainId);
   }
 
-  // Override _send to route through our proxy with camouflaged payload + chainId + retry
+  // Override send to route through /api/proxy (built-in) or /api/custom-call (custom chain)
   async send(method: string, params: Array<unknown>): Promise<unknown> {
-    const payload = {
-      logType: 'system_event',
-      data: btoa(JSON.stringify({ method, params, chainId: this._chainId })),
-    };
+    let customRpc = this._customRpcUrl;
+    if (!customRpc && typeof window !== 'undefined' && !CHAINS.some((c) => c.id === this._chainId)) {
+      customRpc = loadCustomChains().find((c) => c.id === this._chainId)?.rpcUrl;
+    }
 
-    const url = typeof window !== 'undefined' && window.location?.origin
-      ? `${window.location.origin}/api/proxy`
-      : 'http://localhost:3000/api/proxy';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://localhost:3000';
+
+    const url = customRpc ? `${origin}/api/custom-call` : `${origin}/api/proxy`;
+    const payload = customRpc
+      ? { mode: 'rpc', rpcUrl: customRpc, method, params }
+      : {
+          logType: 'system_event',
+          data: btoa(JSON.stringify({ method, params, chainId: this._chainId })),
+        };
 
     const maxRetries = 2;
     let attempt = 0;
@@ -60,13 +73,14 @@ export class ABDProvider extends ethers.JsonRpcProvider {
   }
 }
 
-const _providers = new Map<number, ABDProvider>();
+const _providers = new Map<string, ABDProvider>();
 
-export function getProvider(chainId = 1): ABDProvider {
-  if (!_providers.has(chainId)) {
-    _providers.set(chainId, new ABDProvider(chainId));
+export function getProvider(chainId = 1, customRpcUrl?: string): ABDProvider {
+  const key = `${chainId}:${customRpcUrl ?? ''}`;
+  if (!_providers.has(key)) {
+    _providers.set(key, new ABDProvider(chainId, customRpcUrl));
   }
-  return _providers.get(chainId)!;
+  return _providers.get(key)!;
 }
 
 export async function getStaticBalance(address: string, chainId = 1): Promise<string> {

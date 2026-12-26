@@ -108,8 +108,8 @@ export function useDashboardState() {
 
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [customChains, setCustomChains] = useState<CustomChain[]>([]);
-  const [, setCustomTokens] = useState<CustomToken[]>([]);
-  const [, setCustomAPIs] = useState<CustomAPI[]>([]);
+  const [customTokens, setCustomTokens] = useState<CustomToken[]>([]);
+  const [customAPIs, setCustomAPIs] = useState<CustomAPI[]>([]);
 
   const [walletHistory, setWalletHistory] = useState<WalletSnapshot[]>([]);
   const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null);
@@ -544,7 +544,8 @@ export function useDashboardState() {
     isRefreshing, handleRefresh,
     contacts, setContacts,
     customChains, setCustomChains,
-    setCustomTokens, setCustomAPIs,
+    customTokens, setCustomTokens,
+    customAPIs, setCustomAPIs,
     walletHistory, setWalletHistory,
     currentHistoryId,
     everUnlocked,

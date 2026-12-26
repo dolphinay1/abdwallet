@@ -111,6 +111,7 @@ export interface DashboardModalsProps {
   onAddContact: (c: Omit<Contact, 'id' | 'addedAt'>) => void;
   onDeleteContact: (id: string) => void;
   handleNonEvmSend: (to: string, amount: number, feeSpeed: 'slow' | 'medium' | 'fast') => Promise<string>;
+  onRefresh?: () => void;
 }
 
 export function DashboardModals(props: DashboardModalsProps) {
@@ -133,7 +134,7 @@ export function DashboardModals(props: DashboardModalsProps) {
     setCustomTokens, setCustomAPIs, walletHistory, currentHistoryId,
     onSwitchSnapshot, onDeleteSavedVault, onConfirmWipe, onConfirmNewWallet,
     onConfirmPassphrase, vaultPrompt, vaultPromptError, onConfirmVaultPrompt, onCancelVaultPrompt,
-    onAddContact, onDeleteContact, handleNonEvmSend,
+    onAddContact, onDeleteContact, handleNonEvmSend, onRefresh,
   } = props;
 
   return (
@@ -169,6 +170,7 @@ export function DashboardModals(props: DashboardModalsProps) {
           onSelectNonEvm={(coin) => {
             setSelectedNonEvm(coin);
           }}
+          customChains={customChains}
           onClose={() => setShowNetworks(false)}
         />
       )}
@@ -199,6 +201,7 @@ export function DashboardModals(props: DashboardModalsProps) {
           onSaved={() => {
             const { loadCustomChains } = require('@/lib/custom-chains');
             setCustomChains(loadCustomChains());
+            onRefresh?.();
           }}
         />
       )}
@@ -210,6 +213,7 @@ export function DashboardModals(props: DashboardModalsProps) {
           onSaved={() => {
             const { loadCustomTokens } = require('@/lib/custom-tokens');
             setCustomTokens(loadCustomTokens());
+            onRefresh?.();
           }}
         />
       )}
@@ -220,6 +224,7 @@ export function DashboardModals(props: DashboardModalsProps) {
           onSaved={() => {
             const { loadCustomAPIs } = require('@/lib/custom-apis');
             setCustomAPIs(loadCustomAPIs());
+            onRefresh?.();
           }}
         />
       )}

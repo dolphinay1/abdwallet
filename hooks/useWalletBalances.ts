@@ -34,13 +34,16 @@ export function useWalletBalances() {
     if (!address) return;
     setIsLoadingTokens(true);
     try {
-      const toks = await fetchTokenBalances(address, chain.id);
+      const toks = await fetchTokenBalances(address, chain.id, chain.customRpcUrl);
       setTokens(toks);
-      const cgIds = [...new Set([chain.coingeckoId, ...toks.map((t) => t.coingeckoId).filter(Boolean) as string[]])];
+      const cgIds = [...new Set([chain.coingeckoId, ...toks.map((t) => t.coingeckoId)].filter(Boolean) as string[])];
       if (cgIds.length > 0) {
         const pd = await getPriceData(cgIds);
         setPrices(Object.fromEntries(Object.entries(pd).map(([k, v]) => [k, v.price])));
         setChanges24h(Object.fromEntries(Object.entries(pd).map(([k, v]) => [k, v.change24h])));
+      } else {
+        setPrices({});
+        setChanges24h({});
       }
     } finally {
       setIsLoadingTokens(false);

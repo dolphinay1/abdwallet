@@ -44,17 +44,23 @@ function getNestedValue(obj: unknown, path: string): unknown {
 
 export async function queryBalance(api: CustomAPI, address: string): Promise<number> {
   const url = api.balanceEndpoint.replace('{address}', encodeURIComponent(address));
-  const headers: Record<string, string> = { 'Accept': 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json' };
   if (api.apiKey && api.apiKeyHeader) headers[api.apiKeyHeader] = api.apiKey;
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  const raw = getNestedValue(json, api.balanceJsonPath);
-  return Number(raw) / Math.pow(10, api.decimals);
+  const res = await fetch('/api/custom-call', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'json_get', url, headers }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(payload?.error || `HTTP ${res.status}`);
+  const raw = getNestedValue(payload?.data, api.balanceJsonPath);
+  const num = Number(raw);
+  if (!Number.isFinite(num)) throw new Error(`Invalid numeric value at path "${api.balanceJsonPath}"`);
+  return num / Math.pow(10, api.decimals);
 }
 
 /**
- * Broadcasts or submits a transaction via custom API.
+ * Broadcasts or submits a transaction via custom API (through SSRF-safe server proxy).
  * CRITICAL SECURITY: Private keys are NEVER accepted or transmitted.
  */
 export async function sendViaCustomAPI(
@@ -67,13 +73,17 @@ export async function sendViaCustomAPI(
     .replace(/{to}/g, params.to)
     .replace(/{amount}/g, params.amount)
     .replace(/{signedTx}/g, params.signedTx ?? '');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json' };
   if (api.apiKey && api.apiKeyHeader) headers[api.apiKeyHeader] = api.apiKey;
-  const res = await fetch(api.sendEndpoint, { method: 'POST', headers, body });
+  const res = await fetch('/api/custom-call', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'json_post', url: api.sendEndpoint, headers, body }),
+  });
+  const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(text || `HTTP ${res.status}`);
+    throw new Error(payload?.error || `HTTP ${res.status}`);
   }
-  const json = await res.json();
+  const json = payload?.data;
   return (json?.txid ?? json?.hash ?? json?.id ?? JSON.stringify(json)) as string;
 }

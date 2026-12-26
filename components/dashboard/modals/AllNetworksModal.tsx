@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { X } from 'lucide-react';
-import { CHAINS, type Chain } from '@/lib/chains';
+import { CHAINS, customChainToChain, type Chain } from '@/lib/chains';
+import type { CustomChain } from '@/lib/custom-chains';
 import { ChainIcon } from '../ui/ChainIcon';
 import { CoinIcon } from '../ui/CoinIcon';
 import { NON_EVM_META, NETWORK_TAG_STYLES, type NetworkTagKind } from '../types';
@@ -25,12 +26,14 @@ export function AllNetworksModal({
   onSelect,
   selectedNonEvm,
   onSelectNonEvm,
+  customChains = [],
   onClose,
 }: {
   selected: Chain;
   onSelect: (c: Chain) => void;
   selectedNonEvm: string | null;
   onSelectNonEvm: (coin: string) => void;
+  customChains?: CustomChain[];
   onClose: () => void;
 }) {
   const smart = CHAINS.filter((c) => c.isAlchemy && !c.isTestnet);
@@ -64,7 +67,7 @@ export function AllNetworksModal({
         <ChainIcon chain={c} size={44} inset />
         <span className="sf-display-black" style={{ color: '#1e293b', fontSize: 12, fontWeight: 900, letterSpacing: '-0.01em' }}>{c.symbol}</span>
         <span className="sf-bold" style={{ color: '#64748b', fontSize: 10, fontWeight: 700 }}>{c.name}</span>
-        <NetworkTag kind={c.isTestnet ? 'TESTNET' : c.isAlchemy ? 'GASLESS' : 'EOA'} />
+        <NetworkTag kind={c.customRpcUrl ? 'CUSTOM' : c.isTestnet ? 'TESTNET' : c.isAlchemy ? 'GASLESS' : 'EOA'} />
       </button>
     );
   };
@@ -192,6 +195,28 @@ export function AllNetworksModal({
               <ChainCard key={c.id} c={c} />
             ))}
           </div>
+          {customChains.length > 0 && (
+            <>
+              <p
+                className="sf-display-black"
+                style={{
+                  color: '#0f766e',
+                  fontSize: 10,
+                  letterSpacing: '0.1em',
+                  fontWeight: 800,
+                  marginBottom: 12,
+                  textTransform: 'uppercase',
+                }}
+              >
+                Custom Networks
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 16 }}>
+                {customChains.map((cc) => (
+                  <ChainCard key={cc.id} c={customChainToChain(cc)} />
+                ))}
+              </div>
+            </>
+          )}
           <p
             className="russo-one-regular"
             style={{

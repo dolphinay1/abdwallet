@@ -1,16 +1,24 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Check, AlertCircle } from 'lucide-react';
+import { X, Check, AlertCircle, Trash2 } from 'lucide-react';
+import { ethers } from 'ethers';
 import { CHAINS } from '@/lib/chains';
+import { getProvider } from '@/lib/provider';
 import { CustomChain } from '@/lib/custom-chains';
-import { CustomToken, saveCustomToken, fetchTokenInfo } from '@/lib/custom-tokens';
+import { CustomToken, saveCustomToken, loadCustomTokens, deleteCustomToken } from '@/lib/custom-tokens';
+
+const ERC20_META_ABI = [
+  'function symbol() view returns (string)',
+  'function name() view returns (string)',
+  'function decimals() view returns (uint8)',
+];
 
 interface Props {
   customChains: CustomChain[];
   activeAddress: string | null;
   onClose: () => void;
-  onSaved: (token: CustomToken) => void;
+  onSaved: (token?: CustomToken) => void;
 }
 
 export function CustomTokenModal({ customChains, activeAddress, onClose, onSaved }: Props) {
@@ -26,6 +34,7 @@ export function CustomTokenModal({ customChains, activeAddress, onClose, onSaved
   const [decimals, setDecimals] = useState('18');
   const [fetchStatus, setFetchStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
   const [errMsg, setErrMsg] = useState('');
+  const [savedTokens, setSavedTokens] = useState<CustomToken[]>(() => loadCustomTokens());
 
   const box: React.CSSProperties = {
     background: '#e4e6ee', boxShadow: 'inset 3px 3px 6px rgba(166,177,198,0.5), inset -3px -3px 6px rgba(255,255,255,0.9)', borderRadius: '0.75rem',
@@ -41,19 +50,22 @@ export function CustomTokenModal({ customChains, activeAddress, onClose, onSaved
   };
 
   const handleFetch = async () => {
-    if (!contractAddress || contractAddress.length !== 42) { setErrMsg('Enter a valid contract address (0x...)'); return; }
+    const addr = contractAddress.trim();
+    if (!ethers.isAddress(addr)) { setErrMsg('Enter a valid contract address (0x...)'); return; }
     const chain = allChains.find(c => c.id === selectedChainId);
     if (!chain) return;
-    // For builtin chains, use public RPC fallbacks
-    const rpcUrl = chain.isBuiltin
-      ? (CHAINS.find(c => c.id === selectedChainId)?.rpcEnvKey ? `/api/proxy-rpc?chainId=${selectedChainId}` : `https://rpc.ankr.com/eth`)
-      : (chain as { rpcUrl: string }).rpcUrl;
     setFetchStatus('loading'); setErrMsg('');
     try {
-      const info = await fetchTokenInfo(rpcUrl, contractAddress);
-      setTokenSymbol(info.symbol);
-      setTokenName(info.name);
-      setDecimals(info.decimals.toString());
+      const provider = getProvider(selectedChainId, chain.isBuiltin ? undefined : chain.rpcUrl);
+      const contract = new ethers.Contract(addr, ERC20_META_ABI, provider);
+      const [sym, nm, dec] = await Promise.all([
+        contract.symbol(),
+        contract.name(),
+        contract.decimals(),
+      ]);
+      setTokenSymbol(String(sym));
+      setTokenName(String(nm));
+      setDecimals(String(Number(dec)));
       setFetchStatus('ok');
     } catch {
       setErrMsg('Could not read token info. Enter manually.');
@@ -62,17 +74,28 @@ export function CustomTokenModal({ customChains, activeAddress, onClose, onSaved
   };
 
   const handleSave = () => {
-    if (!contractAddress || !tokenSymbol || !tokenName) { setErrMsg('Fill all required fields'); return; }
+    const addr = contractAddress.trim();
+    if (!ethers.isAddress(addr) || !tokenSymbol.trim() || !tokenName.trim()) {
+      setErrMsg('Fill all required fields with a valid contract address');
+      return;
+    }
     const token: CustomToken = {
       chainId: selectedChainId,
-      contractAddress,
-      symbol: tokenSymbol,
-      name: tokenName,
+      contractAddress: addr,
+      symbol: tokenSymbol.trim(),
+      name: tokenName.trim(),
       decimals: parseInt(decimals) || 18,
     };
     saveCustomToken(token);
+    setSavedTokens(loadCustomTokens());
     onSaved(token);
     onClose();
+  };
+
+  const handleDelete = (chainId: number, addr: string) => {
+    deleteCustomToken(chainId, addr);
+    setSavedTokens(loadCustomTokens());
+    onSaved();
   };
 
   return (
@@ -140,6 +163,27 @@ export function CustomTokenModal({ customChains, activeAddress, onClose, onSaved
             style={{ background: '#2b2d33', color: '#f5f6fa', border: 'none', borderRadius: '0.75rem', padding: '14px', fontSize: 13, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer', marginTop: 4 }}>
             Save Token
           </button>
+
+          {savedTokens.length > 0 && (
+            <div style={{ marginTop: 8, paddingTop: 12, borderTop: '1px solid rgba(166,177,198,0.2)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={lbl}>Saved Custom Tokens ({savedTokens.length})</span>
+              {savedTokens.map(t => (
+                <div key={`${t.chainId}-${t.contractAddress}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 10, background: 'rgba(166,177,198,0.08)' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ color: '#23262b', fontSize: 12, fontWeight: 700 }}>{t.symbol} · {t.name}</div>
+                    <div style={{ color: '#64748b', fontSize: 10 }}>Chain {t.chainId} · {t.contractAddress.slice(0, 10)}…{t.contractAddress.slice(-6)}</div>
+                  </div>
+                  <button
+                    aria-label={`Delete ${t.symbol}`}
+                    onClick={() => handleDelete(t.chainId, t.contractAddress)}
+                    style={{ background: 'rgba(185,28,28,0.08)', border: '1px solid rgba(185,28,28,0.2)', borderRadius: 8, padding: 6, cursor: 'pointer', color: '#b91c1c', display: 'flex', flexShrink: 0 }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

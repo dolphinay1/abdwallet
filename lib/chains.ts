@@ -11,6 +11,30 @@ export interface Chain {
   isAlchemy: boolean;
   logoUrl?: string; // CoinGecko image (already in CSP img-src allowlist)
   isTestnet?: boolean;
+  customRpcUrl?: string;
+}
+
+export function customChainToChain(cc: {
+  id: number;
+  name: string;
+  shortName: string;
+  symbol: string;
+  rpcUrl: string;
+  explorerUrl: string;
+  color: string;
+}): Chain {
+  return {
+    id: cc.id,
+    name: cc.name,
+    shortName: cc.shortName,
+    symbol: cc.symbol,
+    rpcEnvKey: '',
+    explorerUrl: cc.explorerUrl || '',
+    coingeckoId: '',
+    color: cc.color || '#64748b',
+    isAlchemy: false,
+    customRpcUrl: cc.rpcUrl,
+  };
 }
 
 // CoinGecko coin image URLs — stable, covered by img-src CSP

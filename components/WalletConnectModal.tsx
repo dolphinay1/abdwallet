@@ -79,6 +79,7 @@ export function WalletConnectModal({ onClose }: { onClose: () => void }) {
 
   // Pending proposal (waiting for user approve/reject)
   const [pendingProposal, setPendingProposal] = useState<WalletKitTypes.SessionProposal | null>(null);
+  const [proposalError, setProposalError] = useState('');
   // Pending signing request
   const [pendingRequest, setPendingRequest] = useState<PendingRequest | null>(null);
   const [requestLoading, setRequestLoading] = useState(false);
@@ -193,17 +194,19 @@ export function WalletConnectModal({ onClose }: { onClose: () => void }) {
 
   const handleApprove = async () => {
     if (!pendingProposal || !wallet.activeAddress) return;
+    setProposalError('');
     try {
       await wcApproveSession(pendingProposal, wallet.activeAddress);
       setPendingProposal(null);
       await refreshSessions();
     } catch (e) {
-      console.error(e);
+      setProposalError(e instanceof Error ? e.message : 'Failed to approve connection');
     }
   };
 
   const handleReject = async () => {
     if (!pendingProposal) return;
+    setProposalError('');
     try { await wcRejectSession(pendingProposal); } catch {}
     setPendingProposal(null);
   };
@@ -343,6 +346,10 @@ export function WalletConnectModal({ onClose }: { onClose: () => void }) {
             <p className="sf-display-black" style={{ color: '#64748b', fontSize: 9, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 4 }}>Your Address</p>
             <p className="sf-mono-bold" style={{ color: '#1e293b', fontSize: 11, fontWeight: 700, wordBreak: 'break-all', margin: 0 }}>{wallet.activeAddress}</p>
           </div>
+
+          {proposalError && (
+            <p style={{ color: '#b91c1c', fontSize: 11, marginBottom: 12, fontWeight: 700 }}>{proposalError}</p>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <Button variant="bordered" radius="lg" onPress={handleReject}
@@ -554,7 +561,7 @@ export function WalletConnectModal({ onClose }: { onClose: () => void }) {
           </div>
           {pairError && <p className="sf-bold" style={{ color: '#b91c1c', fontSize: 11, marginTop: 6, fontWeight: 700 }}>{pairError}</p>}
           <p className="sf-bold" style={{ color: '#64748b', fontSize: 10, marginTop: 6, fontWeight: 600 }}>
-            Go to a dApp → click &quot;Connect Wallet&quot; → choose WalletConnect → copy the URI
+            Clicking a dApp opens it in a new tab. To connect (e.g. Safe), choose WalletConnect → Copy Link (wc:...) there, then paste it above and click Pair.
           </p>
         </div>
 

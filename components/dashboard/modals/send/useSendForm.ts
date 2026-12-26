@@ -192,7 +192,7 @@ export function useSendForm({
   const tokenSymbol = selectedToken?.symbol ?? selectedChain.symbol;
 
   const handleSend = async () => {
-    if (!wallet.activeAddress || !wallet.scatteredKeyStore) {
+    if (!wallet.activeAddress || (!wallet.scatteredKeyStore && !activeLedger)) {
       setErrMsg('Wallet not ready');
       return;
     }

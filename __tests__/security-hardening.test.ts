@@ -31,7 +31,7 @@ describe('Security Hardening & Regulatory Integrity Tests', () => {
     it('transmits transaction payload without exposing or taking raw private keys', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ txid: '0xabc123' }),
+        json: async () => ({ data: { txid: '0xabc123' } }),
       });
       global.fetch = mockFetch;
 
@@ -55,14 +55,19 @@ describe('Security Hardening & Regulatory Integrity Tests', () => {
 
       expect(txid).toBe('0xabc123');
       expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.test.com/broadcast',
+        '/api/custom-call',
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({
-            from: '0x1111',
-            to: '0x2222',
-            amount: '5.0',
-            signedTx: '0xdeadbeef',
+            mode: 'json_post',
+            url: 'https://api.test.com/broadcast',
+            headers: { Accept: 'application/json' },
+            body: JSON.stringify({
+              from: '0x1111',
+              to: '0x2222',
+              amount: '5.0',
+              signedTx: '0xdeadbeef',
+            }),
           }),
         })
       );

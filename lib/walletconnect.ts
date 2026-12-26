@@ -36,6 +36,7 @@ type DeleteCb   = () => void;
 let _onProposal: ProposalCb | null = null;
 let _onRequest:  RequestCb  | null = null;
 let _onDelete:   DeleteCb   | null = null;
+let _activeAddress: string | null = null;
 
 // Queued events that arrived before listeners registered
 let _queuedProposal: WalletKitTypes.SessionProposal | null = null;
@@ -81,7 +82,29 @@ export async function getWalletKit(): Promise<InstanceType<typeof WalletKit>> {
     });
 
     _kit.on('session_request', async (event: WalletKitTypes.SessionRequest) => {
-      const { method } = event.params.request;
+      const { method, params } = event.params.request;
+
+      // Auto-handle safe non-signing EIP-1193/EIP-3326 calls so Safe and multi-chain dApps stay connected
+      if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') {
+        const rawChainId = (params?.[0] as { chainId?: string } | undefined)?.chainId;
+        const cid = rawChainId ? parseInt(rawChainId, 16) : NaN;
+        if (cid && CHAINS.some(ch => ch.id === cid)) {
+          try { await wcRespondSuccess(event, null); } catch {}
+        } else {
+          try { await wcRespondError(event, `Unsupported chain: ${rawChainId ?? 'unknown'}`); } catch {}
+        }
+        return;
+      }
+      if (method === 'eth_chainId') {
+        const cid = parseInt(event.params.chainId?.split(':')[1] ?? '1', 10) || 1;
+        try { await wcRespondSuccess(event, '0x' + cid.toString(16)); } catch {}
+        return;
+      }
+      if (method === 'eth_accounts' && _activeAddress) {
+        try { await wcRespondSuccess(event, [_activeAddress]); } catch {}
+        return;
+      }
+
       const SUPPORTED = new Set([
         'eth_sendTransaction', 'eth_signTransaction',
         'personal_sign', 'eth_sign',
@@ -118,6 +141,7 @@ export async function clearWalletKit(): Promise<void> {
     } catch {}
   }
   wcClearListeners();
+  _activeAddress = null;
   _queuedProposal = null;
   _queuedRequest  = null;
   _kit = null;
@@ -137,15 +161,17 @@ export async function wcApproveSession(
   address: string
 ): Promise<void> {
   const kit = await getWalletKit();
+  _activeAddress = address;
   const { id, params } = proposal;
   const requiredNs = params.requiredNamespaces ?? {};
   const optionalNs = params.optionalNamespaces ?? {};
 
   const namespaces: Record<string, { accounts: string[]; methods: string[]; events: string[] }> = {};
+  const allMainnetChains = CHAINS.filter(c => !c.isTestnet).map(c => `eip155:${c.id}`);
+  const nsKeys = Object.keys({ ...requiredNs, ...optionalNs }).filter(k => k.startsWith('eip155'));
+  const targetKeys = nsKeys.length > 0 ? nsKeys : ['eip155'];
 
-  for (const key of Object.keys({ ...requiredNs, ...optionalNs })) {
-    if (!key.startsWith('eip155')) continue;
-
+  for (const key of targetKeys) {
     const req = requiredNs[key] ?? {};
     const opt = optionalNs[key] ?? {};
 
@@ -155,7 +181,7 @@ export async function wcApproveSession(
       const cid = parseInt(c.split(':')[1] ?? '0');
       return CHAINS.some(ch => ch.id === cid);
     });
-    const finalIds = supportedIds.length > 0 ? supportedIds : ['eip155:1'];
+    const finalIds = supportedIds.length > 0 ? supportedIds : allMainnetChains;
     const accounts = finalIds.map(c => `${c}:${address}`);
 
     const methods = [...new Set([
@@ -164,6 +190,8 @@ export async function wcApproveSession(
       'eth_sendTransaction', 'eth_signTransaction',
       'personal_sign', 'eth_sign',
       'eth_signTypedData', 'eth_signTypedData_v4',
+      'wallet_switchEthereumChain', 'wallet_addEthereumChain',
+      'eth_chainId', 'eth_accounts',
     ])];
 
     const events = [...new Set([
@@ -244,9 +272,11 @@ export async function handleWcRequest(
           address,
           chainId
         );
+        const rawGas = txReq.gas ?? txReq.gasLimit;
+        const gasLimit = rawGas ? (BigInt(rawGas) * 12n) / 10n : 250000n;
         const finalTx = {
           ...tx,
-          ...(txReq.data && txReq.data !== '0x' ? { data: txReq.data, gasLimit: 200000n } : {}),
+          ...(txReq.data && txReq.data !== '0x' ? { data: txReq.data, gasLimit } : { ...(rawGas ? { gasLimit } : {}) }),
         };
         await stealthDelay();
         const signed = await signer.signTransaction({ ...finalTx, type: 2 });

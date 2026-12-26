@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { springs, variants } from '@/lib/animations';
 import { formatUSD } from '@/lib/prices';
 import type { Chain } from '@/lib/chains';
+import { queryBalance, type CustomAPI } from '@/lib/custom-apis';
 import { ChainIcon } from '../ui/ChainIcon';
 import { CoinIcon } from '../ui/CoinIcon';
 import { NON_EVM_META, type TokenBalance } from '../types';
@@ -21,6 +22,8 @@ export function BalanceTab({
   changes24h,
   isLoadingTotal,
   selectedChain,
+  customAPIs = [],
+  activeAddress,
 }: {
   selectedNonEvm: string | null;
   nonEvmBal: number | null;
@@ -33,7 +36,33 @@ export function BalanceTab({
   changes24h: Record<string, number | null>;
   isLoadingTotal: boolean;
   selectedChain: Chain;
+  customAPIs?: CustomAPI[];
+  activeAddress?: string | null;
 }) {
+  const [apiBalances, setApiBalances] = useState<Record<string, { value?: number; error?: string; loading: boolean }>>({});
+
+  const refreshCustomAPIs = useCallback(() => {
+    if (!activeAddress || customAPIs.length === 0) return;
+    for (const api of customAPIs) {
+      setApiBalances((prev) => ({ ...prev, [api.id]: { loading: true } }));
+      queryBalance(api, activeAddress)
+        .then((value) => {
+          setApiBalances((prev) => ({ ...prev, [api.id]: { value, loading: false } }));
+        })
+        .catch((e: unknown) => {
+          setApiBalances((prev) => ({
+            ...prev,
+            [api.id]: { error: e instanceof Error ? e.message : 'Failed', loading: false },
+          }));
+        });
+    }
+  }, [activeAddress, customAPIs]);
+
+  useEffect(() => {
+    if (!selectedNonEvm && customAPIs.length > 0 && activeAddress) {
+      refreshCustomAPIs();
+    }
+  }, [selectedNonEvm, customAPIs, activeAddress, refreshCustomAPIs]);
   // Non-EVM balance card — shown when non-EVM chain selected
   if (selectedNonEvm) {
     const meta = NON_EVM_META[selectedNonEvm];
@@ -304,6 +333,45 @@ export function BalanceTab({
               </div>
             );
           })
+      )}
+
+      {!selectedNonEvm && customAPIs.length > 0 && activeAddress && (
+        <div className="space-y-2 pt-3">
+          <div className="flex items-center justify-between px-1">
+            <span className="sf-display-black" style={{ fontSize: 9.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+              Custom APIs ({customAPIs.length})
+            </span>
+            <button
+              onClick={refreshCustomAPIs}
+              className="sf-bold text-[10px] text-[#64748b] hover:text-[#1e293b] uppercase tracking-wider cursor-pointer"
+              style={{ background: 'none', border: 'none', padding: 0 }}
+            >
+              Refresh
+            </button>
+          </div>
+          {customAPIs.map((api) => {
+            const state = apiBalances[api.id];
+            return (
+              <div key={api.id} className="flex items-center justify-between p-5 neu-card-sm rounded-xl border border-transparent">
+                <div>
+                  <p className="sf-display-black font-black text-[#1e293b] text-sm">{api.symbol}</p>
+                  <p className="sf-bold text-[10px] text-[#64748b] uppercase tracking-wider">{api.name}</p>
+                </div>
+                <div className="text-right">
+                  {state?.loading ? (
+                    <span className="sf-bold text-xs text-[#64748b]">Loading…</span>
+                  ) : state?.error ? (
+                    <span className="sf-bold text-[10px] text-[#b91c1c]">{state.error.slice(0, 48)}</span>
+                  ) : (
+                    <p className="sf-mono-bold font-bold text-[#1e293b] text-sm">
+                      {state?.value !== undefined ? `${state.value.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${api.symbol}` : '—'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

@@ -1,13 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Check, AlertCircle } from 'lucide-react';
-import { ethers } from 'ethers';
-import { CustomChain, saveCustomChain } from '@/lib/custom-chains';
+import { X, Check, AlertCircle, Trash2 } from 'lucide-react';
+import { CustomChain, saveCustomChain, loadCustomChains, deleteCustomChain } from '@/lib/custom-chains';
 
 interface Props {
   onClose: () => void;
-  onSaved: (chain: CustomChain) => void;
+  onSaved: (chain?: CustomChain) => void;
 }
 
 export function CustomChainModal({ onClose, onSaved }: Props) {
@@ -17,9 +16,10 @@ export function CustomChainModal({ onClose, onSaved }: Props) {
   const [symbol, setSymbol] = useState('');
   const [rpcUrl, setRpcUrl] = useState('');
   const [explorerUrl, setExplorerUrl] = useState('');
-  const [color, setColor] = useState('#8a8f98');
+  const [color, setColor] = useState('#0f766e');
   const [status, setStatus] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [errMsg, setErrMsg] = useState('');
+  const [savedChains, setSavedChains] = useState<CustomChain[]>(() => loadCustomChains());
 
   const box: React.CSSProperties = {
     background: '#e4e6ee', boxShadow: 'inset 3px 3px 6px rgba(166,177,198,0.5), inset -3px -3px 6px rgba(255,255,255,0.9)', borderRadius: '0.75rem',
@@ -35,34 +35,55 @@ export function CustomChainModal({ onClose, onSaved }: Props) {
   };
 
   const handleTest = async () => {
-    if (!rpcUrl) { setErrMsg('Enter RPC URL first'); return; }
+    const trimmed = rpcUrl.trim();
+    if (!trimmed) { setErrMsg('Enter RPC URL first'); return; }
+    if (!trimmed.startsWith('https://')) { setErrMsg('HTTPS RPC URL is required'); return; }
     setStatus('testing'); setErrMsg('');
     try {
-      const provider = new ethers.JsonRpcProvider(rpcUrl);
-      const network = await provider.getNetwork();
+      const res = await fetch('/api/custom-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'rpc', rpcUrl: trimmed, method: 'eth_chainId', params: [] }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.error || typeof data?.result !== 'string') {
+        const msg = typeof data?.error === 'string' ? data.error : data?.error?.message || `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
+      const returnedId = parseInt(data.result, 16);
+      if (!returnedId || isNaN(returnedId)) throw new Error('Invalid chainId returned by RPC');
       const id = parseInt(chainId);
-      if (id && Number(network.chainId) !== id) {
-        setErrMsg(`RPC returned chain ID ${network.chainId}, expected ${id}`);
+      if (id && returnedId !== id) {
+        setErrMsg(`RPC returned chain ID ${returnedId}, expected ${id}`);
         setStatus('error'); return;
       }
-      if (!chainId) setChainId(network.chainId.toString());
+      if (!chainId) setChainId(String(returnedId));
       setStatus('ok');
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message.slice(0, 100) : 'RPC connection failed');
+      setErrMsg(e instanceof Error ? e.message.slice(0, 120) : 'RPC connection failed');
       setStatus('error');
     }
   };
 
   const handleSave = () => {
     const id = parseInt(chainId);
-    if (!id || !name || !symbol || !rpcUrl) { setErrMsg('Fill all required fields'); return; }
+    const trimmedRpc = rpcUrl.trim();
+    if (!id || !name.trim() || !symbol.trim() || !trimmedRpc) { setErrMsg('Fill all required fields'); return; }
+    if (!trimmedRpc.startsWith('https://')) { setErrMsg('HTTPS RPC URL is required'); return; }
     const chain: CustomChain = {
-      id, name, shortName: shortName || symbol.toUpperCase().slice(0, 6),
-      symbol, rpcUrl, explorerUrl, color, decimals: 18,
+      id, name: name.trim(), shortName: (shortName || symbol).trim().toUpperCase().slice(0, 6),
+      symbol: symbol.trim(), rpcUrl: trimmedRpc, explorerUrl: explorerUrl.trim(), color, decimals: 18,
     };
     saveCustomChain(chain);
+    setSavedChains(loadCustomChains());
     onSaved(chain);
     onClose();
+  };
+
+  const handleDelete = (id: number) => {
+    deleteCustomChain(id);
+    setSavedChains(loadCustomChains());
+    onSaved();
   };
 
   return (
@@ -137,6 +158,27 @@ export function CustomChainModal({ onClose, onSaved }: Props) {
             style={{ background: '#2b2d33', color: '#f5f6fa', border: 'none', borderRadius: '0.75rem', padding: '14px', fontSize: 13, fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.05em', cursor: 'pointer', marginTop: 4 }}>
             Save Chain
           </button>
+
+          {savedChains.length > 0 && (
+            <div style={{ marginTop: 8, paddingTop: 12, borderTop: '1px solid rgba(166,177,198,0.2)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={lbl}>Saved Custom Chains ({savedChains.length})</span>
+              {savedChains.map(c => (
+                <div key={c.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 10, background: 'rgba(166,177,198,0.08)' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ color: '#23262b', fontSize: 12, fontWeight: 700 }}>{c.name} ({c.symbol})</div>
+                    <div style={{ color: '#64748b', fontSize: 10 }}>ID {c.id} · {c.rpcUrl}</div>
+                  </div>
+                  <button
+                    aria-label={`Delete ${c.name}`}
+                    onClick={() => handleDelete(c.id)}
+                    style={{ background: 'rgba(185,28,28,0.08)', border: '1px solid rgba(185,28,28,0.2)', borderRadius: 8, padding: 6, cursor: 'pointer', color: '#b91c1c', display: 'flex', flexShrink: 0 }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

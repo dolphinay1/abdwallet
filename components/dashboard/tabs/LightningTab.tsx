@@ -104,11 +104,17 @@ export function LightningTab() {
         </div>
         <div className="flex flex-col gap-2 mt-4">
           {[
-            { name: 'Alby', desc: 'Most popular — custodial & self-hosted nodes', badge: 'Recommended', logo: 'https://github.com/getAlby.png' },
-            { name: 'Zeus', desc: 'Connect your own LND / Core Lightning node', badge: 'Self-custody', logo: 'https://github.com/ZeusLN.png' },
-            { name: 'Mutiny Wallet', desc: 'Browser-native Lightning + on-chain wallet', badge: 'PWA', logo: 'https://github.com/MutinyWallet.png' },
+            { name: 'Alby', desc: 'Most popular WebLN browser extension for Lightning', badge: 'Recommended', logo: 'https://github.com/getAlby.png', url: 'https://getalby.com' },
+            { name: 'Zeus', desc: 'Connect your own LND / Core Lightning node', badge: 'Self-custody', logo: 'https://github.com/ZeusLN.png', url: 'https://zeusln.com' },
+            { name: 'Alby Hub', desc: 'Self-custodial Lightning node with WebLN support', badge: 'Self-custody', logo: 'https://github.com/getAlby.png', url: 'https://albyhub.com' },
           ].map((p) => (
-            <div key={p.name} className="flex items-center gap-4 p-4 neu-card-sm rounded-xl border border-transparent">
+            <a
+              key={p.name}
+              href={p.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-4 p-4 neu-card-sm rounded-xl border border-transparent hover:opacity-85 transition-opacity no-underline"
+            >
               <div
                 style={{
                   width: 44,
@@ -134,8 +140,8 @@ export function LightningTab() {
                 </div>
                 <p className="text-[#8a8f98] text-xs mt-0.5">{p.desc}</p>
               </div>
-              <Link size={14} className="text-surface-variant shrink-0" />
-            </div>
+              <Link size={14} className="text-[#64748b] shrink-0" />
+            </a>
           ))}
         </div>
         <p className="text-surface-variant text-xs text-center">After installing, reload this page to activate Lightning.</p>

@@ -81,6 +81,8 @@ export function StakingPanel({ activeLedger, ethPrice }: Props) {
       const referral = process.env.NEXT_PUBLIC_LIDO_REFERRAL;
       const calldata = buildStakeTx(selectedProtocol, amountWei, referral);
 
+      const maxPriorityFeePerGas = feeData.maxPriorityFeePerGas ?? ethers.parseUnits('1', 'gwei');
+      const maxFeePerGas = feeData.maxFeePerGas ?? feeData.gasPrice ?? ethers.parseUnits('20', 'gwei');
       const tx: ethers.TransactionRequest = {
         to: calldata.to,
         from: address,
@@ -89,8 +91,8 @@ export function StakingPanel({ activeLedger, ethPrice }: Props) {
         nonce,
         chainId: MAINNET_ID,
         gasLimit: 200000n,
-        maxFeePerGas: feeData.maxFeePerGas ?? undefined,
-        maxPriorityFeePerGas: feeData.maxPriorityFeePerGas ?? undefined,
+        maxFeePerGas: maxFeePerGas < maxPriorityFeePerGas ? maxPriorityFeePerGas : maxFeePerGas,
+        maxPriorityFeePerGas,
       };
 
       setStakeStatus('sending');

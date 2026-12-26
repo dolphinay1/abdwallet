@@ -127,6 +127,7 @@ export function WalletDashboard() {
         onAddContact={(c) => d.setContacts(addContact(c))}
         onDeleteContact={(id) => d.setContacts(deleteContact(id))}
         handleNonEvmSend={d.handleNonEvmSend}
+        onRefresh={d.handleRefresh}
       />
 
       <section className="flex-1 pt-[64px] px-3 pb-40 md:pt-8 md:px-16 md:pb-16 flex flex-col justify-between overflow-y-auto overflow-x-hidden">
@@ -276,6 +277,8 @@ export function WalletDashboard() {
                 changes24h={d.changes24h}
                 isLoadingTotal={d.isLoadingTotal}
                 selectedChain={d.selectedChain}
+                customAPIs={d.customAPIs}
+                activeAddress={d.address}
               />
             )}
 

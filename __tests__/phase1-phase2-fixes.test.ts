@@ -156,6 +156,31 @@ describe('Phase 1 & Phase 2 End-to-End Fixes', () => {
     expect(parsed.from?.toLowerCase()).toBe(testWallet.address.toLowerCase());
   });
 
+  it('ABDProvider routes ethers v6 Contract read calls (_send) through /api/proxy system_event', async () => {
+    const { getProvider } = await import('../lib/provider');
+    const encodedUsdc = new ethers.AbiCoder().encode(['string'], ['USDC']);
+    let sawSystemEvent = false;
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toContain('/api/proxy');
+      const body = JSON.parse(String(init?.body));
+      expect(body.logType).toBe('system_event');
+      const decoded = JSON.parse(Buffer.from(body.data, 'base64').toString('utf8'));
+      expect(decoded.chainId).toBe(8453);
+      expect(decoded.method).toBe('eth_call');
+      sawSystemEvent = true;
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: encodedUsdc }), { status: 200 });
+    }) as typeof fetch;
+
+    const contract = new ethers.Contract(
+      '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      ['function symbol() view returns (string)'],
+      getProvider(8453)
+    );
+    const sym = await contract.symbol();
+    expect(sawSystemEvent).toBe(true);
+    expect(sym).toBe('USDC');
+  });
+
   it('LightningTab renders clickable WebLN links and replaces discontinued Mutiny with Alby Hub', () => {
     render(React.createElement(LightningTab));
     const links = screen.getAllByRole('link');

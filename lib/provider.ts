@@ -19,6 +19,34 @@ export class ABDProvider extends ethers.JsonRpcProvider {
     return ethers.Network.from(this._chainId);
   }
 
+  // Ethers v6 internally invokes _send() for call(), getBalance(), getFeeData(),
+  // getTransactionCount(), estimateGas(), and Contract read calls.
+  async _send(
+    payload: ethers.JsonRpcPayload | Array<ethers.JsonRpcPayload>
+  ): Promise<Array<ethers.JsonRpcResult>> {
+    const items = Array.isArray(payload) ? payload : [payload];
+    const results: Array<ethers.JsonRpcResult> = [];
+    for (const item of items) {
+      const raw = await this.send(
+        item.method,
+        Array.isArray(item.params) ? item.params : []
+      );
+      if (raw && typeof raw === 'object' && 'error' in (raw as Record<string, unknown>)) {
+        const errObj = (raw as { error: { code?: number; message?: string } }).error;
+        results.push({
+          id: item.id,
+          error: {
+            code: typeof errObj?.code === 'number' ? errObj.code : -32603,
+            message: errObj?.message || 'RPC error',
+          },
+        } as unknown as ethers.JsonRpcResult);
+      } else {
+        results.push({ id: item.id, result: raw });
+      }
+    }
+    return results;
+  }
+
   // Override send to route through /api/proxy (built-in) or /api/custom-call (custom chain)
   async send(method: string, params: Array<unknown>): Promise<unknown> {
     let customRpc = this._customRpcUrl;

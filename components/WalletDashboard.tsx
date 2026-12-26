@@ -120,6 +120,10 @@ export function WalletDashboard() {
         onConfirmWipe={d.handleConfirmWipe}
         onConfirmNewWallet={d.handleConfirmNewWallet}
         onConfirmPassphrase={d.handleConfirmPassphrase}
+        vaultPrompt={d.vaultPrompt}
+        vaultPromptError={d.vaultPromptError}
+        onConfirmVaultPrompt={d.handleConfirmVaultPrompt}
+        onCancelVaultPrompt={d.cancelVaultPrompt}
         onAddContact={(c) => d.setContacts(addContact(c))}
         onDeleteContact={(id) => d.setContacts(deleteContact(id))}
         handleNonEvmSend={d.handleNonEvmSend}
@@ -308,38 +312,30 @@ export function WalletDashboard() {
                 selectedChain={d.selectedChain}
                 isSavingVault={d.isSavingVault}
                 onSwitch={d.requestSwitchSnapshot}
-                onSave={async (snap, isCurrent) => {
-                  d.setIsSavingVault(true);
-                  try {
-                    if (isCurrent) {
-                      if (d.selectedNonEvm && NON_EVM_META[d.selectedNonEvm]) {
-                        const m = NON_EVM_META[d.selectedNonEvm];
-                        updateSnapshotChain(snap.id, {
-                          chainName: m.name,
-                          chainColor: m.color,
-                          chainLogo: m.logoUrl,
-                          coinSymbol: m.symbol,
-                          isNonEvm: true,
-                          chainId: undefined,
-                        });
-                      } else {
-                        updateSnapshotChain(snap.id, {
-                          chainId: d.selectedChain.id,
-                          chainName: d.selectedChain.name,
-                          chainColor: d.selectedChain.color,
-                          chainLogo: d.selectedChain.logoUrl,
-                          coinSymbol: d.selectedChain.symbol,
-                          isNonEvm: false,
-                        });
-                      }
+                onSave={(snap, isCurrent) => {
+                  if (isCurrent) {
+                    if (d.selectedNonEvm && NON_EVM_META[d.selectedNonEvm]) {
+                      const m = NON_EVM_META[d.selectedNonEvm];
+                      updateSnapshotChain(snap.id, {
+                        chainName: m.name,
+                        chainColor: m.color,
+                        chainLogo: m.logoUrl,
+                        coinSymbol: m.symbol,
+                        isNonEvm: true,
+                        chainId: undefined,
+                      });
+                    } else {
+                      updateSnapshotChain(snap.id, {
+                        chainId: d.selectedChain.id,
+                        chainName: d.selectedChain.name,
+                        chainColor: d.selectedChain.color,
+                        chainLogo: d.selectedChain.logoUrl,
+                        coinSymbol: d.selectedChain.symbol,
+                        isNonEvm: false,
+                      });
                     }
-                    await d.wallet.persistCurrentWallet(snap.id);
-                    d.setWalletHistory(getHistory());
-                  } catch {
-                    alert('Failed to save vault.');
-                  } finally {
-                    d.setIsSavingVault(false);
                   }
+                  d.requestSaveVault(snap);
                 }}
                 onDelete={d.requestRemoveFromHistory}
                 onOpenAdvanced={() => d.setMode('advanced')}

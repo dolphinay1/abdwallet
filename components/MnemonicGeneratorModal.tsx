@@ -20,36 +20,51 @@ export function MnemonicGeneratorModal({ isOpen, onClose }: MnemonicGeneratorMod
   const wallet = useWallet();
   const [mnemonic, setMnemonic] = useState('');
   const [words, setWords] = useState<string[]>([]);
+  const [generationError, setGenerationError] = useState('');
   const [copied, setCopied] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
 
   const isExt = typeof window !== 'undefined' && window.self !== window.top;
 
-  // Generate 12 words on open
+  // Fail-closed 128-bit Web Crypto entropy generation — never fall back to static words.
   const generateNewMnemonic = () => {
     try {
-      const newMnemonic = bip39.generateMnemonic(128); // 128 bits = 12 words
+      if (typeof window === 'undefined' || !window.crypto?.getRandomValues) {
+        throw new Error('Secure Web Crypto CSPRNG is unavailable in this environment.');
+      }
+      const entropy = new Uint8Array(16);
+      window.crypto.getRandomValues(entropy);
+      const hexEntropy = Array.from(entropy)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      const newMnemonic = bip39.entropyToMnemonic(hexEntropy);
+      const splitWords = newMnemonic.trim().split(/\s+/);
+      if (splitWords.length !== 12) {
+        throw new Error('Generated mnemonic failed length validation.');
+      }
+      setGenerationError('');
       setMnemonic(newMnemonic);
-      setWords(newMnemonic.split(' '));
-    } catch {
-      // Fallback standard 12-word generator
-      const fallbackList = [
-        "quantum", "matrix", "shield", "cipher", "stellar", "nexus",
-        "orbit", "titan", "crypto", "zenith", "vertex", "beacon"
-      ];
-      setMnemonic(fallbackList.join(' '));
-      setWords(fallbackList);
+      setWords(splitWords);
+    } catch (err) {
+      setMnemonic('');
+      setWords([]);
+      setGenerationError(
+        err instanceof Error
+          ? err.message
+          : 'Cryptographically secure phrase generation failed.'
+      );
     }
   };
 
   useEffect(() => {
-    if (isOpen && words.length === 0) {
+    if (isOpen && words.length === 0 && !generationError) {
       generateNewMnemonic();
     }
     if (!isOpen) {
       setIsVerifying(false);
       setIsCreating(false);
+      setGenerationError('');
     }
   }, [isOpen]);
 
@@ -165,38 +180,47 @@ ${mnemonic}
 
         {/* 12 Words Grid (White Inset Neumorphic Capsules) */}
         <div className={isExt ? "my-3" : "my-5"}>
-          <div 
-            className={isExt ? 'p-3 rounded-2xl' : 'p-4 sm:p-5 rounded-[28px] sm:rounded-[32px]'}
-            style={{
-              backgroundColor: '#E7ECF3',
-              boxShadow: 'inset 4px 4px 8px #D1D8E4, inset -4px -4px 8px #FFFFFF'
-            }}
-          >
-            <div className={`grid gap-2 ${isExt ? 'grid-cols-2' : 'grid-cols-3 sm:gap-2.5'}`}>
-              {words.map((word, index) => (
-                <div
-                  key={index}
-                  className={`flex items-center justify-between select-all ${isExt ? 'px-3 py-1.5 rounded-[10px]' : 'px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl'}`}
-                  style={{
-                    backgroundColor: '#EFF2F7',
-                    boxShadow: '3px 3px 6px #D6DDE8, -3px -3px 6px #FFFFFF',
-                    border: '1px solid rgba(255, 255, 255, 0.7)'
-                  }}
-                >
-                  <span 
-                    className={`sf-mono-bold font-bold text-slate-400 ${isExt ? 'text-[9px]' : 'text-[10px]'}`}
-                  >
-                    #{(index + 1).toString().padStart(2, '0')}
-                  </span>
-                  <span 
-                    className={`sf-mono-bold font-bold text-slate-900 tracking-wider lowercase ${isExt ? 'text-[11px]' : 'text-xs sm:text-[13px]'}`}
-                  >
-                    {word}
-                  </span>
-                </div>
-              ))}
+          {generationError ? (
+            <div
+              role="alert"
+              className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold text-center"
+            >
+              {generationError}
             </div>
-          </div>
+          ) : (
+            <div
+              className={isExt ? 'p-3 rounded-2xl' : 'p-4 sm:p-5 rounded-[28px] sm:rounded-[32px]'}
+              style={{
+                backgroundColor: '#E7ECF3',
+                boxShadow: 'inset 4px 4px 8px #D1D8E4, inset -4px -4px 8px #FFFFFF'
+              }}
+            >
+              <div className={`grid gap-2 ${isExt ? 'grid-cols-2' : 'grid-cols-3 sm:gap-2.5'}`}>
+                {words.map((word, index) => (
+                  <div
+                    key={index}
+                    className={`flex items-center justify-between select-all ${isExt ? 'px-3 py-1.5 rounded-[10px]' : 'px-2.5 py-2 sm:px-3 sm:py-2.5 rounded-xl'}`}
+                    style={{
+                      backgroundColor: '#EFF2F7',
+                      boxShadow: '3px 3px 6px #D6DDE8, -3px -3px 6px #FFFFFF',
+                      border: '1px solid rgba(255, 255, 255, 0.7)'
+                    }}
+                  >
+                    <span
+                      className={`sf-mono-bold font-bold text-slate-400 ${isExt ? 'text-[9px]' : 'text-[10px]'}`}
+                    >
+                      #{(index + 1).toString().padStart(2, '0')}
+                    </span>
+                    <span
+                      className={`sf-mono-bold font-bold text-slate-900 tracking-wider lowercase ${isExt ? 'text-[11px]' : 'text-xs sm:text-[13px]'}`}
+                    >
+                      {word}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Quick Tools Row: Regenerate & Copy */}
@@ -217,7 +241,8 @@ ${mnemonic}
           <button
             type="button"
             onClick={handleCopy}
-            className={`sf-display-black font-extrabold flex items-center justify-center flex-1 uppercase tracking-wider text-slate-800 hover:text-slate-950 transition-all cursor-pointer ${isExt ? 'gap-1.5 px-3 py-2 rounded-full text-[9px]' : 'gap-2 px-3 py-2.5 sm:px-4 sm:py-3 rounded-full text-[11px] sm:text-xs'}`}
+            disabled={!mnemonic || Boolean(generationError)}
+            className={`sf-display-black font-extrabold flex items-center justify-center flex-1 uppercase tracking-wider text-slate-800 hover:text-slate-950 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${isExt ? 'gap-1.5 px-3 py-2 rounded-full text-[9px]' : 'gap-2 px-3 py-2.5 sm:px-4 sm:py-3 rounded-full text-[11px] sm:text-xs'}`}
             style={{
               backgroundColor: '#EFF2F7',
               boxShadow: '4px 4px 8px #D1D8E4, -4px -4px 8px #FFFFFF'
@@ -252,7 +277,8 @@ ${mnemonic}
           <button
             type="button"
             onClick={handleDownload}
-            className={`sf-display-black font-black w-full rounded-full uppercase tracking-widest flex items-center justify-center cursor-pointer text-slate-900 hover:opacity-95 active:scale-[0.99] transition-all ${isExt ? 'py-2.5 px-4 text-[10px] gap-2' : 'py-3.5 px-6 text-xs gap-2.5'}`}
+            disabled={!mnemonic || Boolean(generationError)}
+            className={`sf-display-black font-black w-full rounded-full uppercase tracking-widest flex items-center justify-center cursor-pointer text-slate-900 hover:opacity-95 active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed ${isExt ? 'py-2.5 px-4 text-[10px] gap-2' : 'py-3.5 px-6 text-xs gap-2.5'}`}
             style={{
               backgroundColor: '#EFF2F7',
               boxShadow: '6px 6px 12px #CAD2DF, -6px -6px 12px #FFFFFF',
@@ -267,8 +293,8 @@ ${mnemonic}
           <button
             type="button"
             onClick={handleUseAndCreate}
-            disabled={isCreating}
-            className={`sf-display-black font-black w-full rounded-full uppercase tracking-widest flex items-center justify-center cursor-pointer text-white bg-slate-900 hover:bg-slate-800 active:scale-[0.99] transition-all shadow-lg shadow-slate-900/20 ${isExt ? 'py-2.5 px-4 text-[10px]' : 'py-3.5 px-6 text-xs'}`}
+            disabled={isCreating || !mnemonic || Boolean(generationError)}
+            className={`sf-display-black font-black w-full rounded-full uppercase tracking-widest flex items-center justify-center cursor-pointer text-white bg-slate-900 hover:bg-slate-800 active:scale-[0.99] transition-all shadow-lg shadow-slate-900/20 disabled:opacity-40 disabled:cursor-not-allowed ${isExt ? 'py-2.5 px-4 text-[10px]' : 'py-3.5 px-6 text-xs'}`}
           >
             <span>{isCreating ? 'CREATING WALLET...' : 'CREATE WALLET WITH THIS PHRASE'}</span>
           </button>

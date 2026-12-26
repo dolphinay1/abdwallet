@@ -113,11 +113,11 @@ async function fetchBalance(address) {
 // ── Chain selector ─────────────────────────────────────────────────────────
 
 const CHAIN_META = {
-  1:       { name: 'Ethereum',    symbol: 'ETH',  coingeckoId: 'ethereum',      rpc: 'https://cloudflare-eth.com' },
+  1:       { name: 'Ethereum',    symbol: 'ETH',  coingeckoId: 'ethereum',      rpc: 'https://ethereum-rpc.publicnode.com' },
   8453:    { name: 'Base',        symbol: 'ETH',  coingeckoId: 'ethereum',      rpc: 'https://mainnet.base.org' },
   42161:   { name: 'Arbitrum',    symbol: 'ETH',  coingeckoId: 'ethereum',      rpc: 'https://arb1.arbitrum.io/rpc' },
   10:      { name: 'Optimism',    symbol: 'ETH',  coingeckoId: 'ethereum',      rpc: 'https://mainnet.optimism.io' },
-  137:     { name: 'Polygon',     symbol: 'POL',  coingeckoId: 'matic-network', rpc: 'https://polygon-rpc.com' },
+  137:     { name: 'Polygon',     symbol: 'POL',  coingeckoId: 'matic-network', rpc: 'https://polygon-bor-rpc.publicnode.com' },
   56:      { name: 'BNB Chain',   symbol: 'BNB',  coingeckoId: 'binancecoin',   rpc: 'https://bsc-dataseed.binance.org' },
   43114:   { name: 'Avalanche',   symbol: 'AVAX', coingeckoId: 'avalanche-2',   rpc: 'https://api.avax.network/ext/bc/C/rpc' },
   250:     { name: 'Fantom',      symbol: 'FTM',  coingeckoId: 'fantom',        rpc: 'https://rpc.ftm.tools' },
@@ -129,7 +129,7 @@ const CHAIN_META = {
 };
 
 function getRpcUrl(chainId) {
-  return CHAIN_META[chainId]?.rpc || 'https://cloudflare-eth.com';
+  return CHAIN_META[chainId]?.rpc || 'https://ethereum-rpc.publicnode.com';
 }
 
 function updateChainDropdown() {

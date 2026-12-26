@@ -47,15 +47,22 @@ export function markWalletSaved(id: string): void {
   save(updated);
 }
 
-export async function persistWallet(id: string, mnemonic: string, passphrase?: string): Promise<void> {
-  const secretKey = passphrase || id;
-  await persistVault(mnemonic, secretKey, id);
+export async function persistWallet(id: string, mnemonic: string, passphrase: string): Promise<void> {
+  if (!passphrase || passphrase.length < 6) {
+    throw new Error('Vault passphrase must be at least 6 characters');
+  }
+  if (passphrase === id) {
+    throw new Error('Vault passphrase must not match the public snapshot ID');
+  }
+  await persistVault(mnemonic, passphrase, id);
   markWalletSaved(id);
 }
 
-export async function loadSavedMnemonic(id: string, passphrase?: string): Promise<string> {
-  const secretKey = passphrase || id;
-  return loadPersistedVault(secretKey, id);
+export async function loadSavedMnemonic(id: string, passphrase: string): Promise<string> {
+  if (!passphrase) {
+    throw new Error('Vault passphrase is required');
+  }
+  return loadPersistedVault(passphrase, id);
 }
 
 export async function deleteSavedVault(id: string): Promise<void> {

@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "abdwallet",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-14",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "upload_source_maps": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true
+    }
+  },
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "abdwallet.com", "custom_domain": true },
+    { "pattern": "www.abdwallet.com", "custom_domain": true }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_APP_NAME": "ABD Wallet",
+    "NEXT_PUBLIC_DOMAIN": "abdwallet.com",
+    "NEXT_PUBLIC_EXTERNAL_LINK": "https://www.google.com",
+    "NEXT_PUBLIC_WC_PROJECT_ID": "cbc1c8f3c58fc5df05bfcd8a9131503a",
+    "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID": "cbc1c8f3c58fc5df05bfcd8a9131503a",
+    "NEXT_PUBLIC_LIDO_REFERRAL": "0xed7964BE2d4f4818Df90D6c7fCB3356fff54cb3d"
+  }
+}

@@ -97,8 +97,8 @@ interface WalletContextType extends WalletState {
   enablePersistentMode: (passphrase: string, mnemonic: string) => Promise<void>;
   unlockPersistentVault: (passphrase: string) => Promise<void>;
   disableSessionLock: () => void;
-  persistCurrentWallet: (id: string) => Promise<void>;
-  switchToSavedWallet: (id: string) => Promise<void>;
+  persistCurrentWallet: (id: string, passphrase: string) => Promise<void>;
+  switchToSavedWallet: (id: string, passphrase: string) => Promise<void>;
 }
 
 const WalletContext = createContext<WalletContextType | null>(null);
@@ -218,8 +218,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       startKeyRotation(makeRotationHandler());
       resetInactivityTimer();
       sessionTimer.current = setTimeout(() => wipeABDWallet({ reason: 'session-max-age-30m' }), 30 * 60 * 1000);
-    } catch {
+    } catch (err) {
       console.error('Vault creation failed');
+      throw err instanceof Error ? err : new Error('Vault creation failed');
     }
   }, [resetInactivityTimer, wipeABDWallet, makeRotationHandler]);
 
@@ -352,23 +353,25 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setState((p) => ({ ...p, isSessionLocked: false }));
   }, []);
 
-  const persistCurrentWallet = useCallback(async (id: string) => {
-    // Persistence is opt-in: only the currently active wallet can be saved.
-    // Writing the active mnemonic into a different history entry would corrupt it,
-    // and non-active ephemeral wallets no longer have recoverable key material.
+  const persistCurrentWallet = useCallback(async (id: string, passphrase: string) => {
+    // Persistence is opt-in: only the currently active wallet can be saved,
+    // and every saved vault must be encrypted with an explicit user passphrase.
     const snap = getHistory().find(s => s.id === id);
     if (!snap) throw new Error('Wallet not found');
     const active = state._u_ap;
     if (!active || snap.address.toLowerCase() !== active.toLowerCase()) {
       throw new Error('Only the active wallet can be saved');
     }
+    if (!passphrase || passphrase.length < 6) {
+      throw new Error('Vault passphrase must be at least 6 characters');
+    }
     const mnemonic = await getMnemonicForExport();
     if (!mnemonic || mnemonic.trim().split(/\s+/).length < 12) throw new Error('No active wallet');
-    await historyPersistWallet(id, mnemonic);
+    await historyPersistWallet(id, mnemonic, passphrase);
   }, [getMnemonicForExport, state._u_ap]);
 
-  const switchToSavedWallet = useCallback(async (id: string) => {
-    const mnemonic = await loadSavedMnemonic(id);
+  const switchToSavedWallet = useCallback(async (id: string, passphrase: string) => {
+    const mnemonic = await loadSavedMnemonic(id, passphrase);
     await importABDWallet(mnemonic);
   }, [importABDWallet]);
 

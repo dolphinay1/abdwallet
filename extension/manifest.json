@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ABD Wallet",
   "version": "1.0.0",
-  "description": "ABD Wallet — ephemeral EVM browser wallet. Attach from abdwallet.com to get started.",
+  "description": "ABD Wallet — Anonymous, Burner & Disposable EVM browser wallet with strict origin isolation. Attach from abdwallet.com.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -53,8 +53,7 @@
     }
   ],
   "permissions": [
-    "storage",
-    "tabs"
+    "storage"
   ],
   "host_permissions": [
     "https://www.abdwallet.com/*",

@@ -78,7 +78,8 @@ export function StakingPanel({ activeLedger, ethPrice }: Props) {
       const amountWei = ethers.parseEther(stakeAmount);
       const nonce = await provider.getTransactionCount(address, 'latest');
       const feeData = await provider.getFeeData();
-      const calldata = buildStakeTx(selectedProtocol, amountWei);
+      const referral = process.env.NEXT_PUBLIC_LIDO_REFERRAL;
+      const calldata = buildStakeTx(selectedProtocol, amountWei, referral);
 
       const tx: ethers.TransactionRequest = {
         to: calldata.to,

@@ -1,11 +1,9 @@
-function secureRandomBytes(length: number): Uint8Array {
-  const bytes = new Uint8Array(length);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    // Fallback for non-crypto environments
-    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Date.now() % 256);
+export function secureRandomBytes(length: number): Uint8Array {
+  if (typeof globalThis === 'undefined' || !globalThis.crypto?.getRandomValues) {
+    throw new Error('Cryptographically secure random generator is unavailable');
   }
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
   return bytes;
 }
 

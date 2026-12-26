@@ -93,6 +93,12 @@ export function useDashboardState() {
   const [pendingSwitchSnap, setPendingSwitchSnap] = useState<WalletSnapshot | null>(null);
   const [pendingDeleteVaultId, setPendingDeleteVaultId] = useState<string | null>(null);
   const [pendingRemoveHistoryId, setPendingRemoveHistoryId] = useState<string | null>(null);
+  const [vaultPrompt, setVaultPrompt] = useState<{
+    mode: 'save' | 'unlock';
+    snap: WalletSnapshot;
+    closeSavedModalOnSuccess?: boolean;
+  } | null>(null);
+  const [vaultPromptError, setVaultPromptError] = useState('');
   const [showLedgerDisconnectWarning, setShowLedgerDisconnectWarning] = useState(false);
   const [showCustomChainModal, setShowCustomChainModal] = useState(false);
   const [showCustomTokenModal, setShowCustomTokenModal] = useState(false);
@@ -207,10 +213,10 @@ export function useDashboardState() {
   }, [currentHistoryId, selectedChain, selectedNonEvm]);
 
   const switchToSnap = useCallback(
-    async (snap: WalletSnapshot) => {
+    async (snap: WalletSnapshot, passphrase: string) => {
       isSwitchingRef.current = true;
       try {
-        await wallet.switchToSavedWallet(snap.id);
+        await wallet.switchToSavedWallet(snap.id, passphrase);
         if (snap.isNonEvm && snap.coinSymbol && NON_EVM_META[snap.coinSymbol]) {
           const m = NON_EVM_META[snap.coinSymbol];
           updateSnapshotChain(snap.id, {
@@ -408,28 +414,59 @@ export function useDashboardState() {
   // Wallet-disabling actions: request -> WarningBanner -> confirm.
   const requestRestoreSnapshot = (snap: WalletSnapshot) => setPendingRestoreSnap(snap);
   const cancelRestoreSnapshot = () => setPendingRestoreSnap(null);
-  const confirmRestoreSnapshot = async () => {
+  const confirmRestoreSnapshot = () => {
     const snap = pendingRestoreSnap;
     setPendingRestoreSnap(null);
     if (!snap) return;
-    try {
-      await switchToSnap(snap);
-      setShowSavedVaults(false);
-    } catch {
-      alert('Vault data not found.');
-    }
+    setVaultPromptError('');
+    setVaultPrompt({ mode: 'unlock', snap, closeSavedModalOnSuccess: true });
   };
 
   const requestSwitchSnapshot = (snap: WalletSnapshot) => setPendingSwitchSnap(snap);
   const cancelSwitchSnapshot = () => setPendingSwitchSnap(null);
-  const confirmSwitchSnapshot = async () => {
+  const confirmSwitchSnapshot = () => {
     const snap = pendingSwitchSnap;
     setPendingSwitchSnap(null);
     if (!snap) return;
+    setVaultPromptError('');
+    setVaultPrompt({ mode: 'unlock', snap, closeSavedModalOnSuccess: false });
+  };
+
+  const requestSaveVault = (snap: WalletSnapshot) => {
+    setVaultPromptError('');
+    setVaultPrompt({ mode: 'save', snap });
+  };
+  const cancelVaultPrompt = () => {
+    setVaultPrompt(null);
+    setVaultPromptError('');
+  };
+  const handleConfirmVaultPrompt = async (passphrase: string) => {
+    if (!vaultPrompt) return;
+    setVaultPromptError('');
+    if (vaultPrompt.mode === 'save') {
+      setIsSavingVault(true);
+      try {
+        await wallet.persistCurrentWallet(vaultPrompt.snap.id, passphrase);
+        setWalletHistory(getHistory());
+        setVaultPrompt(null);
+      } catch (e: unknown) {
+        setVaultPromptError(e instanceof Error ? e.message : 'Failed to encrypt and save vault.');
+      } finally {
+        setIsSavingVault(false);
+      }
+      return;
+    }
+
     try {
-      await switchToSnap(snap);
-    } catch {
-      alert('Vault data not found.');
+      await switchToSnap(vaultPrompt.snap, passphrase);
+      if (vaultPrompt.closeSavedModalOnSuccess) setShowSavedVaults(false);
+      setVaultPrompt(null);
+    } catch (e: unknown) {
+      setVaultPromptError(
+        e instanceof Error
+          ? e.message
+          : 'Wrong password or legacy unencrypted vault.'
+      );
     }
   };
 
@@ -521,6 +558,7 @@ export function useDashboardState() {
     pendingDeleteVaultId, requestDeleteSavedVault, confirmDeleteSavedVault, cancelDeleteSavedVault,
     pendingRemoveHistoryId, requestRemoveFromHistory, confirmRemoveFromHistory, cancelRemoveFromHistory,
     showLedgerDisconnectWarning, requestLedgerDisconnect, confirmLedgerDisconnect, cancelLedgerDisconnect,
+    vaultPrompt, vaultPromptError, requestSaveVault, handleConfirmVaultPrompt, cancelVaultPrompt,
     handleConfirmPassphrase,
     hasTokensOnChain,
   };

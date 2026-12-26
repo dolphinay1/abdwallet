@@ -51,7 +51,12 @@ export async function GET(req: Request) {
   try {
     const url = `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(needFetchIds.join(','))}&vs_currencies=usd&include_24hr_change=true`;
     const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ABDWallet/1.0 (+https://www.abdwallet.com)',
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (res.ok) {

@@ -15,11 +15,22 @@ const ENV_RPC: Record<number, string | undefined> = {
   250: process.env.RPC_FANTOM,
 };
 
+const ALCHEMY_NETWORK: Record<number, string> = {
+  1: 'eth-mainnet',
+  8453: 'base-mainnet',
+  42161: 'arb-mainnet',
+  10: 'opt-mainnet',
+  137: 'polygon-mainnet',
+  11155111: 'eth-sepolia',
+  84532: 'base-sepolia',
+  421614: 'arb-sepolia',
+};
+
 // Ordered public fallbacks per chain — first healthy one wins (probed on demand).
 const PUBLIC_RPC: Record<number, string[]> = {
-  1: ['https://cloudflare-eth.com', 'https://ethereum-rpc.publicnode.com', 'https://1rpc.io/eth', 'https://eth.drpc.org'],
+  1: ['https://ethereum-rpc.publicnode.com', 'https://1rpc.io/eth', 'https://eth.drpc.org', 'https://cloudflare-eth.com'],
   56: ['https://bsc-dataseed.bnbchain.org', 'https://bsc-dataseed1.defibit.io', 'https://1rpc.io/bnb', 'https://binance.llamarpc.com'],
-  137: ['https://polygon-rpc.com', 'https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic'],
+  137: ['https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic', 'https://polygon-rpc.com'],
   42161: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com', 'https://1rpc.io/arb'],
   10: ['https://mainnet.optimism.io', 'https://optimism-rpc.publicnode.com', 'https://1rpc.io/op'],
   8453: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com', 'https://1rpc.io/base'],
@@ -59,7 +70,7 @@ async function isHealthy(url: string): Promise<boolean> {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
       signal: AbortSignal.timeout(6_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -73,16 +84,27 @@ async function isHealthy(url: string): Promise<boolean> {
   }
 }
 
-export async function resolveRpcUrl(chainId: number): Promise<string | null> {
-  // 1. Chain-specific private RPC from env (CHAINS.rpcEnvKey)
+export function getCandidateRpcUrls(chainId: number): string[] {
+  const candidates: string[] = [];
   const chain = getChainById(chainId);
   const chainEnv = chain?.rpcEnvKey ? process.env[chain.rpcEnvKey] : undefined;
-  if (chainEnv && (await isHealthy(chainEnv))) return chainEnv;
-  // 2. Well-known env keys
+  if (chainEnv) candidates.push(chainEnv);
   const env = ENV_RPC[chainId];
-  if (env && env !== chainEnv && (await isHealthy(env))) return env;
-  // 3. Public fallbacks — first healthy endpoint
+  if (env && !candidates.includes(env)) candidates.push(env);
+  const alchemySlug = ALCHEMY_NETWORK[chainId];
+  const alchemyKey = process.env.ALCHEMY_API_KEY;
+  if (alchemySlug && alchemyKey) {
+    const alchemyUrl = `https://${alchemySlug}.g.alchemy.com/v2/${alchemyKey}`;
+    if (!candidates.includes(alchemyUrl)) candidates.push(alchemyUrl);
+  }
   for (const url of PUBLIC_RPC[chainId] ?? []) {
+    if (!candidates.includes(url)) candidates.push(url);
+  }
+  return candidates;
+}
+
+export async function resolveRpcUrl(chainId: number): Promise<string | null> {
+  for (const url of getCandidateRpcUrls(chainId)) {
     if (await isHealthy(url)) return url;
   }
   return null;

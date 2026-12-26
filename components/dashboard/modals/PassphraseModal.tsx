@@ -8,6 +8,8 @@ export function PassphraseModal({
   title = 'Set Vault Password',
   description = 'Enter a password to encrypt and secure this wallet for persistent storage.',
   confirmText = 'Encrypt & Save',
+  requireConfirm = true,
+  externalError = '',
   onConfirm,
   onClose,
 }: {
@@ -15,13 +17,16 @@ export function PassphraseModal({
   title?: string;
   description?: string;
   confirmText?: string;
-  onConfirm: (password: string) => void;
+  requireConfirm?: boolean;
+  externalError?: string;
+  onConfirm: (password: string) => Promise<void> | void;
   onClose: () => void;
 }) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -43,17 +48,28 @@ export function PassphraseModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!password || password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (submitting) return;
+    if (requireConfirm) {
+      if (!password || password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+    } else if (!password) {
+      setError('Enter your vault password.');
       return;
     }
-    if (password !== confirmPassword) {
-      setError('Passwords do not match.');
-      return;
+    setSubmitting(true);
+    try {
+      await onConfirm(password);
+    } finally {
+      setSubmitting(false);
     }
-    onConfirm(password);
   };
 
   const boxStyle: React.CSSProperties = {
@@ -165,28 +181,34 @@ export function PassphraseModal({
             </button>
           </div>
 
-          <div style={{ ...boxStyle, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Confirm Vault Password"
-              value={confirmPassword}
-              onChange={(e) => {
-                setConfirmPassword(e.target.value);
-                setError('');
-              }}
-              style={{
-                width: '100%',
-                background: 'transparent',
-                border: 'none',
-                outline: 'none',
-                color: '#23262b',
-                fontSize: 13,
-                fontFamily: 'inherit',
-              }}
-            />
-          </div>
+          {requireConfirm && (
+            <div style={{ ...boxStyle, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Confirm Vault Password"
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  setError('');
+                }}
+                style={{
+                  width: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  outline: 'none',
+                  color: '#23262b',
+                  fontSize: 13,
+                  fontFamily: 'inherit',
+                }}
+              />
+            </div>
+          )}
 
-          {error && <p style={{ color: '#b91c1c', fontSize: 11, margin: 0, fontWeight: 600 }}>{error}</p>}
+          {(error || externalError) && (
+            <p style={{ color: '#b91c1c', fontSize: 11, margin: 0, fontWeight: 600 }}>
+              {error || externalError}
+            </p>
+          )}
 
           <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
             <button
@@ -211,6 +233,7 @@ export function PassphraseModal({
             </button>
             <button
               type="submit"
+              disabled={submitting}
               className="russo-one-regular"
               style={{
                 flex: 2,
@@ -221,12 +244,13 @@ export function PassphraseModal({
                 fontSize: 11,
                 fontWeight: 400,
                 color: '#f5f6fa',
-                cursor: 'pointer',
+                cursor: submitting ? 'wait' : 'pointer',
+                opacity: submitting ? 0.7 : 1,
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
               }}
             >
-              {confirmText}
+              {submitting ? 'Working...' : confirmText}
             </button>
           </div>
         </form>

@@ -198,11 +198,11 @@ function parseChainId(chainId) {
 function getRpcForChain(chainId) {
   const id = parseChainId(chainId);
   const rpcs = {
-    1:       'https://cloudflare-eth.com',
+    1:       'https://ethereum-rpc.publicnode.com',
     8453:    'https://mainnet.base.org',
     42161:   'https://arb1.arbitrum.io/rpc',
     10:      'https://mainnet.optimism.io',
-    137:     'https://polygon-rpc.com',
+    137:     'https://polygon-bor-rpc.publicnode.com',
     56:      'https://bsc-dataseed.binance.org',
     43114:   'https://api.avax.network/ext/bc/C/rpc',
     250:     'https://rpc.ftm.tools',

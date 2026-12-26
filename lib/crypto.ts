@@ -20,17 +20,23 @@ function generateSessionKey(): string {
   }
 }
 
-// SESSION_SALT: volatile, non-persistent — lives only in module scope (RAM)
-let _currentKey: string = generateSessionKey();
-let _nextKey: string = generateSessionKey();
+// SESSION_SALT: volatile, non-persistent — lazily initialized so SSR / Workers global scope never invokes RNG at import time
+let _currentKey: string | null = null;
+let _nextKey: string | null = null;
 let _keyRotationTimer: ReturnType<typeof setInterval> | null = null;
 
+function ensureKeys(): { current: string; next: string } {
+  if (!_currentKey) _currentKey = generateSessionKey();
+  if (!_nextKey) _nextKey = generateSessionKey();
+  return { current: _currentKey, next: _nextKey };
+}
+
 export function getCurrentKey(): string {
-  return _currentKey;
+  return ensureKeys().current;
 }
 
 export function getNextKey(): string {
-  return _nextKey;
+  return ensureKeys().next;
 }
 
 // Timing safe equality check for HMAC verification
@@ -45,7 +51,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 // Encrypt with random IV + HKDF/HMAC key derivation + HMAC integrity check
 export function encryptData(plaintext: string, key?: string): string {
-  const k = key ?? _currentKey;
+  const k = key ?? getCurrentKey();
   const salt = CryptoJS.lib.WordArray.random(16);
   // Fast, secure HKDF-style key derivation from 256-bit entropy (non-blocking for UI thread)
   const derivedKey = CryptoJS.HmacSHA256(salt, k);
@@ -59,7 +65,7 @@ export function encryptData(plaintext: string, key?: string): string {
 
 // Decrypt with HMAC integrity verification
 export function decryptData(ciphertextStr: string, key?: string): string {
-  const k = key ?? _currentKey;
+  const k = key ?? getCurrentKey();
   const parts = ciphertextStr.split(':');
   if (parts.length !== 4) {
     throw new Error('Invalid ciphertext format');
@@ -96,8 +102,9 @@ export function decryptData(ciphertextStr: string, key?: string): string {
 
 // Rotate session keys — called from WalletContext
 export function rotateKeys(onRotate: (oldKey: string, newKey: string) => void): void {
-  const oldKey = _currentKey;
-  _currentKey = _nextKey;
+  const { current, next } = ensureKeys();
+  const oldKey = current;
+  _currentKey = next;
   _nextKey = generateSessionKey();
   onRotate(oldKey, _currentKey);
 }

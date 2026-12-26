@@ -121,6 +121,7 @@ export async function POST(req: Request) {
       changes.push({ changeType: 'CONTRACT_CALL', from: tx.from, to: tx.to });
     }
 
+    return NextResponse.json({ changes, gasUsed });
   } catch (err) {
     console.error('Simulation error:', err);
     return NextResponse.json({ error: 'Simulation failed' }, { status: 500 });

@@ -5,16 +5,22 @@ export type RiskLevel = 'safe' | 'warning' | 'danger' | 'unknown';
 export interface TokenRisk {
   level: RiskLevel;
   flags: string[];
+  rateLimited?: boolean;
+  source?: string;
 }
 
 export interface AddressRisk {
   level: RiskLevel;
   flags: string[];
+  rateLimited?: boolean;
+  source?: string;
 }
 
 export interface DAppRisk {
   level: RiskLevel;
   flags: string[];
+  rateLimited?: boolean;
+  source?: string;
 }
 
 // ── Token (ERC-20) security scan ──────────────────────────────────────────────
@@ -25,7 +31,9 @@ export async function scanToken(chainId: number, contractAddress: string): Promi
     if (!res.ok) return { level: 'unknown', flags: [] };
     const data = await res.json();
     const result = data?.result?.[contractAddress.toLowerCase()] as Record<string, string> | undefined;
-    if (!result) return { level: 'unknown', flags: [] };
+    if (!result || data?.rateLimited) {
+      return { level: 'unknown', flags: [], rateLimited: Boolean(data?.rateLimited) };
+    }
 
     const flags: string[] = [];
     let level: RiskLevel = 'safe';
@@ -53,7 +61,7 @@ export async function scanToken(chainId: number, contractAddress: string): Promi
     else if (sellTax > 0.05) { flags.push(`Sell tax: ${(sellTax * 100).toFixed(0)}%`); if (level === 'safe') level = 'warning'; }
     if (buyTax > 0.1) { flags.push(`High buy tax: ${(buyTax * 100).toFixed(0)}%`); if (level !== 'danger') level = 'warning'; }
 
-    return { level, flags };
+    return { level, flags, source: typeof data?.source === 'string' ? data.source : 'goplus' };
   } catch {
     return { level: 'unknown', flags: [] };
   }
@@ -67,7 +75,9 @@ export async function scanAddress(address: string): Promise<AddressRisk> {
     if (!res.ok) return { level: 'unknown', flags: [] };
     const data = await res.json();
     const result = data?.result as Record<string, string> | undefined;
-    if (!result) return { level: 'unknown', flags: [] };
+    if (!result || Object.keys(result).length === 0 || data?.rateLimited) {
+      return { level: 'unknown', flags: [], rateLimited: Boolean(data?.rateLimited) };
+    }
 
     const flags: string[] = [];
     let level: RiskLevel = 'safe';
@@ -86,7 +96,7 @@ export async function scanAddress(address: string): Promise<AddressRisk> {
     if (result.honeypot_related_address === '1') { flags.push('Honeypot-related address'); level = 'danger'; }
     if (result.contract_address === '1') { flags.push('Recipient is a smart contract'); if (level === 'safe') level = 'warning'; }
 
-    return { level, flags };
+    return { level, flags, source: typeof data?.source === 'string' ? data.source : 'goplus' };
   } catch {
     return { level: 'unknown', flags: [] };
   }
@@ -100,7 +110,9 @@ export async function scanDApp(url: string): Promise<DAppRisk> {
     if (!res.ok) return { level: 'unknown', flags: [] };
     const data = await res.json();
     const result = data?.result as Record<string, unknown> | undefined;
-    if (!result) return { level: 'unknown', flags: [] };
+    if (!result || Object.keys(result).length === 0 || data?.rateLimited) {
+      return { level: 'unknown', flags: [], rateLimited: Boolean(data?.rateLimited) };
+    }
 
     const flags: string[] = [];
     let level: RiskLevel = 'safe';
@@ -114,7 +126,7 @@ export async function scanDApp(url: string): Promise<DAppRisk> {
     if (riskLevel === 'high_risk') { flags.push('High risk project'); level = 'danger'; }
     else if (riskLevel === 'medium_risk') { flags.push('Medium risk project'); if (level === 'safe') level = 'warning'; }
 
-    return { level, flags };
+    return { level, flags, source: typeof data?.source === 'string' ? data.source : 'goplus' };
   } catch {
     return { level: 'unknown', flags: [] };
   }

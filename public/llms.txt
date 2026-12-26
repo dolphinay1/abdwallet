@@ -1,14 +1,23 @@
-# ABD Wallet
+# ABD Wallet (Anonymous · Burner · Disposable)
 
-> ABD Wallet is a free, anonymous, temporary crypto wallet (temp wallet) for all EVM-compatible blockchains. No signup, no KYC, no tracking. Your private keys never leave your browser.
+> ABD Wallet is a free, open-source, non-custodial anonymous burner and disposable crypto wallet supporting 20+ EVM chains plus Bitcoin, Solana, TRON (TRC-20 USDT), Sui, Aptos, XRP, Stellar, Nano, Hedera, Litecoin, Dogecoin, and Bitcoin Cash. No signup, no KYC, no tracking.
+
 ## Privacy & Security
 
-- Keys generated entirely in-browser using ethers.js
-- Private keys are never transmitted to any server
-- All encryption happens locally (AES-256 via Web Crypto & PBKDF2)
-- Automatic memory zeroization and ephemeral session management
-- Non-custodial sovereign execution
+- Client-side key generation & signing in browser RAM (never transmitted to any server)
+- AES-256-GCM encryption via Web Crypto API + PBKDF2 passphrase key derivation
+- Pre-sign transaction dry-run simulation (`/api/simulate`) & ERC-20 approval auditing (`/api/approvals`)
+- GoPlus contract, recipient address, and dApp risk checks (`/api/scan`)
+- Chrome Manifest V3 companion extension (`extension/`) with strict origin isolation
+- Verifiable open source: https://github.com/dolphinay1/abdwallet
 
-## Canonical URL
+## Public Security & Wallet Tools
 
-https://www.abdwallet.com
+- Main Wallet App: https://www.abdwallet.com
+- Disposable Burner Wallet Guide: https://www.abdwallet.com/burner-wallet
+- Free Token & Address Risk Scanner: https://www.abdwallet.com/token-scanner
+- ERC-20 Token Approval Checker: https://www.abdwallet.com/approval-checker
+- Offline Client-Side Seed Generator: https://www.abdwallet.com/seed-generator
+- Security Architecture & Verification: https://www.abdwallet.com/security
+- B2B White-Label & AI Agent Vaults: https://www.abdwallet.com/for-teams
+- Privacy Policy: https://www.abdwallet.com/privacy

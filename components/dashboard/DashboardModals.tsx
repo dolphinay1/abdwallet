@@ -104,6 +104,10 @@ export interface DashboardModalsProps {
   onConfirmWipe: () => void;
   onConfirmNewWallet: () => void;
   onConfirmPassphrase: (passphrase: string) => void;
+  vaultPrompt: { mode: 'save' | 'unlock'; snap: WalletSnapshot } | null;
+  vaultPromptError: string;
+  onConfirmVaultPrompt: (passphrase: string) => Promise<void> | void;
+  onCancelVaultPrompt: () => void;
   onAddContact: (c: Omit<Contact, 'id' | 'addedAt'>) => void;
   onDeleteContact: (id: string) => void;
   handleNonEvmSend: (to: string, amount: number, feeSpeed: 'slow' | 'medium' | 'fast') => Promise<string>;
@@ -128,7 +132,8 @@ export function DashboardModals(props: DashboardModalsProps) {
     activeLedger, setActiveLedger, contacts, customChains, setCustomChains,
     setCustomTokens, setCustomAPIs, walletHistory, currentHistoryId,
     onSwitchSnapshot, onDeleteSavedVault, onConfirmWipe, onConfirmNewWallet,
-    onConfirmPassphrase, onAddContact, onDeleteContact, handleNonEvmSend,
+    onConfirmPassphrase, vaultPrompt, vaultPromptError, onConfirmVaultPrompt, onCancelVaultPrompt,
+    onAddContact, onDeleteContact, handleNonEvmSend,
   } = props;
 
   return (
@@ -236,6 +241,20 @@ export function DashboardModals(props: DashboardModalsProps) {
         confirmText="Connect Extension"
         onConfirm={onConfirmPassphrase}
         onClose={() => setShowPassphraseModal(false)}
+      />
+      <PassphraseModal
+        isOpen={Boolean(vaultPrompt)}
+        title={vaultPrompt?.mode === 'save' ? 'Encrypt Saved Vault' : 'Unlock Saved Vault'}
+        description={
+          vaultPrompt?.mode === 'save'
+            ? `Set a password to encrypt ${vaultPrompt.snap.shortAddress} before storing it in browser IndexedDB.`
+            : `Enter your vault password to unlock and switch to ${vaultPrompt?.snap.shortAddress ?? 'this wallet'}.`
+        }
+        confirmText={vaultPrompt?.mode === 'save' ? 'Encrypt & Save' : 'Unlock Vault'}
+        requireConfirm={vaultPrompt?.mode === 'save'}
+        externalError={vaultPromptError}
+        onConfirm={onConfirmVaultPrompt}
+        onClose={onCancelVaultPrompt}
       />
 
       <AnimatePresence>

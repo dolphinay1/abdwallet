@@ -76,6 +76,12 @@ export async function GET(req: Request) {
       fromChain, toChain, fromToken, toToken, fromAmount, fromAddress,
       slippage: '0.005',
     });
+    // Skip integrator fee on zkSync Era (324): Safe CREATE2 treasury address is not deployable on EraVM.
+    const isZkSync = fromChain === '324' || toChain === '324';
+    if (process.env.LIFI_INTEGRATOR && process.env.LIFI_FEE && !isZkSync) {
+      params.set('integrator', process.env.LIFI_INTEGRATOR);
+      params.set('fee', process.env.LIFI_FEE);
+    }
 
     try {
       const res = await fetch(`${LIFI_BASE}/quote?${params}`, {

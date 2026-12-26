@@ -65,16 +65,23 @@ async function validateHostIsNotPrivate(hostname: string): Promise<boolean> {
     if (net.isIP(hostname) !== 0) {
       return !isPrivateIp(hostname);
     }
-    // Domain hostname: resolve all DNS A/AAAA records
-    const records = await dns.promises.lookup(hostname, { all: true });
-    if (!records || records.length === 0) return false;
 
-    for (const record of records) {
-      if (isPrivateIp(record.address)) {
-        return false;
-      }
+    // Domain hostname: resolve DNS A/AAAA records (with resolve4/resolve6 fallback for Workers DoH)
+    let addresses: string[] = [];
+    try {
+      const records = await dns.promises.lookup(hostname, { all: true });
+      addresses = records.map((r) => r.address);
+    } catch {
+      const [v4, v6] = await Promise.allSettled([
+        dns.promises.resolve4(hostname),
+        dns.promises.resolve6(hostname),
+      ]);
+      if (v4.status === 'fulfilled') addresses.push(...v4.value);
+      if (v6.status === 'fulfilled') addresses.push(...v6.value);
     }
-    return true;
+
+    if (addresses.length === 0) return false;
+    return addresses.every((addr) => !isPrivateIp(addr));
   } catch {
     return false;
   }

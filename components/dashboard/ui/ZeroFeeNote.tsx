@@ -16,7 +16,7 @@ export function ZeroFeeNote({ compact = false }: { compact?: boolean }) {
         lineHeight: 1.45,
       }}
     >
-      ABD takes 0% · network fee goes to the chain
+      ABD takes 0% on sends · network fee goes to the chain
     </p>
   );
 }

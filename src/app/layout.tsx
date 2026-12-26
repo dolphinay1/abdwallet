@@ -25,8 +25,38 @@ const sfProRounded = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.abdwallet.com"),
-  title: "ABD Wallet — Free Anonymous EVM Wallet",
-  description: "Free anonymous temp wallet for all EVM chains. No signup, no KYC, no tracking. Your keys never leave your browser.",
+  title: {
+    default: "ABD Wallet — Anonymous Burner & Disposable Multi-Chain Wallet",
+    template: "%s | ABD Wallet",
+  },
+  description:
+    "ABD (Anonymous · Burner · Disposable) non-custodial wallet for 13+ chains (EVM, Bitcoin, Solana, TRON, Sui). No signup, no KYC, AES-256 client-side keys, GoPlus risk scan & tx simulator.",
+  keywords: [
+    "burner wallet",
+    "disposable crypto wallet",
+    "anonymous evm wallet",
+    "temp crypto wallet",
+    "anti drainer wallet",
+    "token approval checker",
+    "rug pull token scanner",
+    "bip39 seed generator",
+  ],
+  openGraph: {
+    type: "website",
+    url: "https://www.abdwallet.com",
+    siteName: "ABD Wallet",
+    title: "ABD Wallet — Anonymous Burner & Disposable Multi-Chain Wallet",
+    description:
+      "Spawn an isolated non-custodial burner wallet in seconds across EVM, Bitcoin, Solana, TRON, and Sui. Built-in tx simulation & GoPlus risk scanner.",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "ABD Wallet" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "ABD Wallet — Anonymous Burner & Disposable Multi-Chain Wallet",
+    description:
+      "Zero-signup disposable crypto wallet with pre-sign simulation, GoPlus scanner, and client-side AES-256 keys.",
+    images: ["/og-image.png"],
+  },
   icons: {
     icon: [
       { url: "/icon.png", sizes: "512x512", type: "image/png" },

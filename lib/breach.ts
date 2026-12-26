@@ -51,20 +51,19 @@ export function poisonVault(): string {
 const _ALLOWED_HOSTS = new Set([
   'abdwallet.com',
   'www.abdwallet.com',
+  'abdwallet.aquostudioo.workers.dev',
   'localhost',
   '127.0.0.1',
   '0.0.0.0',
   '::1',
 ]);
 
-function _isAllowedHost(host: string): boolean {
+export function isAllowedHost(host: string): boolean {
   if (!host) return true;
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (_ALLOWED_HOSTS.has(h)) return true;
-  // Production apex + every subdomain (www, app, preview aliases, ...)
+  // Production apex + every subdomain (www, app, ...)
   if (h === 'abdwallet.com' || h.endsWith('.abdwallet.com')) return true;
-  // Vercel production/preview deployments
-  if (h === 'vercel.app' || h.endsWith('.vercel.app')) return true;
   // Local development / LAN testing
   if (h.endsWith('.localhost') || h.endsWith('.local')) return true;
   if (h.startsWith('192.168.') || h.startsWith('10.') || h.startsWith('172.16.')) return true;
@@ -84,7 +83,7 @@ export function isUnauthorizedEnvironment(): boolean {
   if (window.location.protocol === 'file:') return true;
 
   const host = window.location.hostname;
-  if (_isAllowedHost(host)) return false;
+  if (isAllowedHost(host)) return false;
 
   if (_isDev) {
     console.warn('[ABD] Unrecognized host (not treated as a breach):', host);

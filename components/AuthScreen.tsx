@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useWallet } from '@/context/WalletContext';
 import { Dices, Loader2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { ABDCapsule } from '@/components/ABDCapsule';
@@ -61,8 +62,14 @@ export function AuthScreen() {
           border: '1px solid rgba(255, 255, 255, 0.6)'
         }}
       >
-        <div className="flex justify-center mb-6 pt-1">
+        <div className="flex flex-col items-center mb-6 pt-1 text-center">
           <AbdLogo width={220} className="cursor-pointer hover:scale-[1.03] transition-transform duration-300" />
+          <p className="sf-bold text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600 mt-3">
+            Anonymous · Burner · Disposable
+          </p>
+          <p className="text-[10px] font-medium text-slate-500 mt-1">
+            EVM · BTC · SOL · TRON · SUI · +8 Chains · Zero Signup
+          </p>
         </div>
 
         {error && (
@@ -223,8 +230,42 @@ export function AuthScreen() {
             100% Non-Custodial & Client-Side • Zero Logs • Keys never leave your device
           </p>
           <p className="sf-bold text-[8px] sm:text-[8.5px] font-bold text-slate-500 uppercase tracking-[0.08em] mt-1.5">
-            ABD takes 0% · network fee goes to the chain
+            0% fee on sends · 0.40% swap routing fee · network gas goes to the chain
           </p>
+          <div className="mt-4 pt-3 border-t border-slate-200/40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[10px] font-bold text-slate-600">
+            <a
+              href="https://github.com/dolphinay1/abdwallet"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-slate-950 underline underline-offset-2"
+            >
+              Verify Source (GitHub)
+            </a>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <Link href="/burner-wallet" className="hover:text-slate-950 transition-colors">
+              Burner Guide
+            </Link>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <Link href="/token-scanner" className="hover:text-slate-950 transition-colors">
+              Token Scanner
+            </Link>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <Link href="/approval-checker" className="hover:text-slate-950 transition-colors">
+              Approvals
+            </Link>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <Link href="/seed-generator" className="hover:text-slate-950 transition-colors">
+              Seed Generator
+            </Link>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <Link href="/security" className="hover:text-slate-950 transition-colors">
+              Security Audit
+            </Link>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <Link href="/for-teams" className="hover:text-slate-950 transition-colors">
+              For Teams
+            </Link>
+          </div>
         </div>
       </div>
 

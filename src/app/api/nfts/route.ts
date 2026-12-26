@@ -27,6 +27,19 @@ const ALCHEMY_NETWORK: Record<number, string> = {
   137: 'polygon-mainnet',
 };
 
+const NFT_CACHE_TTL_MS = 60_000;
+const NFT_CACHE_MAX = 500;
+const NFT_CACHE = new Map<string, { items: NFTItem[]; ts: number }>();
+const inflightNfts = new Map<string, Promise<NFTItem[]>>();
+
+function setNftCache(key: string, items: NFTItem[]): void {
+  if (NFT_CACHE.size >= NFT_CACHE_MAX) {
+    const oldest = NFT_CACHE.keys().next().value;
+    if (oldest) NFT_CACHE.delete(oldest);
+  }
+  NFT_CACHE.set(key, { items, ts: Date.now() });
+}
+
 export async function POST(req: Request) {
   const limit = await checkRateLimitAsync(req, 60, 60_000);
   if (!limit.allowed) return limit.response!;
@@ -35,37 +48,53 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { address, chainId } = body;
 
-    if (!address) {
-      return NextResponse.json({ error: 'address is required' }, { status: 400 });
+    if (typeof address !== 'string' || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
+      return NextResponse.json({ error: 'Valid EVM address is required' }, { status: 400 });
     }
 
+    const numericChainId = Number(chainId);
     const key = process.env.ALCHEMY_API_KEY;
-    const network = ALCHEMY_NETWORK[Number(chainId)];
+    const network = ALCHEMY_NETWORK[numericChainId];
     // No key or chain not supported by Alchemy NFT API — empty list, not an error
     if (!key || !network) {
       return NextResponse.json([]);
     }
 
-    const url = `https://${network}.g.alchemy.com/nft/v3/${key}/getNFTsForOwner?owner=${address}&withMetadata=true&pageSize=20`;
-    const res = await fetch(url);
-    // Invalid/expired key or upstream outage — degrade to empty list, never 500
-    if (!res.ok) return NextResponse.json([]);
-    const data = await res.json().catch(() => null);
-    if (!data || !Array.isArray(data.ownedNfts)) return NextResponse.json([]);
+    const cacheKey = `${numericChainId}:${address.toLowerCase()}`;
+    const cached = NFT_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < NFT_CACHE_TTL_MS) {
+      return NextResponse.json(cached.items);
+    }
 
-    const nfts: NFTItem[] = data.ownedNfts.map((nft: Record<string, unknown>) => {
-      const meta = (nft.image || {}) as Record<string, string>;
-      const contract = (nft.contract || {}) as Record<string, string>;
-      return {
-        tokenId: String(nft.tokenId || ''),
-        contractAddress: contract.address || '',
-        name: String(nft.name || `#${nft.tokenId}`),
-        imageUrl: meta.cachedUrl || meta.originalUrl || '',
-        collectionName: contract.name || 'Unknown Collection',
-      };
-    });
+    let pending = inflightNfts.get(cacheKey);
+    if (!pending) {
+      const url = `https://${network}.g.alchemy.com/nft/v3/${key}/getNFTsForOwner?owner=${encodeURIComponent(address)}&withMetadata=true&pageSize=20`;
+      pending = (async (): Promise<NFTItem[]> => {
+        const res = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: 'no-store' });
+        if (!res.ok) return [];
+        const data = await res.json().catch(() => null);
+        if (!data || !Array.isArray(data.ownedNfts)) return [];
+        const nfts: NFTItem[] = data.ownedNfts.map((nft: Record<string, unknown>) => {
+          const meta = (nft.image || {}) as Record<string, string>;
+          const contract = (nft.contract || {}) as Record<string, string>;
+          return {
+            tokenId: String(nft.tokenId || ''),
+            contractAddress: contract.address || '',
+            name: String(nft.name || `#${nft.tokenId}`),
+            imageUrl: meta.cachedUrl || meta.originalUrl || '',
+            collectionName: contract.name || 'Unknown Collection',
+          };
+        });
+        setNftCache(cacheKey, nfts);
+        return nfts;
+      })().finally(() => {
+        inflightNfts.delete(cacheKey);
+      });
+      inflightNfts.set(cacheKey, pending);
+    }
 
-    return NextResponse.json(nfts);
+    const items = await pending;
+    return NextResponse.json(items);
   } catch {
     return NextResponse.json([]);
   }

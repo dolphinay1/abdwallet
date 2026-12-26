@@ -8,6 +8,7 @@ interface RateLimitStore {
 }
 
 const IP_MAP = new Map<string, RateLimitStore>();
+const MAX_IP_ENTRIES = 10_000;
 let lastPruneAt = 0;
 
 function pruneExpiredEntries(now: number): void {
@@ -17,6 +18,11 @@ function pruneExpiredEntries(now: number): void {
     if (now > data.resetTime) {
       IP_MAP.delete(ip);
     }
+  }
+  while (IP_MAP.size >= MAX_IP_ENTRIES) {
+    const oldest = IP_MAP.keys().next().value;
+    if (!oldest) break;
+    IP_MAP.delete(oldest);
   }
 }
 

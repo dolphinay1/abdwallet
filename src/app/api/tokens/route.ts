@@ -39,6 +39,9 @@ export async function POST(req: Request) {
     if (!address || !/^0x[a-fA-F0-9]{40}$/.test(address)) {
       return NextResponse.json({ error: 'address is required (0x + 40 hex chars)' }, { status: 400 });
     }
+    if (!Array.isArray(tokens) || tokens.length > 25) {
+      return NextResponse.json({ error: 'Maximum 25 custom tokens per request' }, { status: 400 });
+    }
 
     const chain = chainId != null ? getChainById(Number(chainId)) : undefined;
     const rpcUrl = chainId != null ? await resolveRpcUrl(Number(chainId)) : null;
@@ -76,6 +79,9 @@ export async function POST(req: Request) {
 
     // Optional custom ERC-20 tokens
     for (const token of tokens) {
+      if (typeof token?.address !== 'string' || !/^0x[a-fA-F0-9]{40}$/.test(token.address)) {
+        continue;
+      }
       try {
         const contract = new ethers.Contract(token.address, ERC20_ABI, provider);
         const [balance, decimals, symbol, name] = await Promise.all([

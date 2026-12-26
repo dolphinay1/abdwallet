@@ -56,32 +56,53 @@ const PUBLIC_RPC: Record<number, string[]> = {
   421614: ['https://sepolia-rollup.arbitrum.io/rpc'],
 };
 
-// Endpoints confirmed broken at runtime — skipped on subsequent resolutions.
-const unhealthy = new Set<string>();
+// Endpoints temporarily unhealthy at runtime — retried after cooldown TTL.
+const unhealthyUntil = new Map<string, number>();
+const UNHEALTHY_TTL = 30_000;
 // Positive health cache — avoid re-probing healthy endpoints on every request.
 const healthyUntil = new Map<string, number>();
 const HEALTH_TTL = 5 * 60_000;
+// In-flight health probe deduplication — prevents concurrent thundering herd.
+const inflightHealth = new Map<string, Promise<boolean>>();
 
 async function isHealthy(url: string): Promise<boolean> {
-  if (unhealthy.has(url)) return false;
-  const cached = healthyUntil.get(url);
-  if (cached && Date.now() < cached) return true;
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
-      signal: AbortSignal.timeout(6_000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (typeof data.result !== 'string') throw new Error('Bad RPC response');
-    healthyUntil.set(url, Date.now() + HEALTH_TTL);
-    return true;
-  } catch {
-    unhealthy.add(url);
-    return false;
+  const now = Date.now();
+  const badUntil = unhealthyUntil.get(url);
+  if (badUntil) {
+    if (now < badUntil) return false;
+    unhealthyUntil.delete(url);
   }
+  const cached = healthyUntil.get(url);
+  if (cached && now < cached) return true;
+
+  const existing = inflightHealth.get(url);
+  if (existing) return existing;
+
+  const probe = (async (): Promise<boolean> => {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (typeof data.result !== 'string') throw new Error('Bad RPC response');
+      unhealthyUntil.delete(url);
+      healthyUntil.set(url, Date.now() + HEALTH_TTL);
+      return true;
+    } catch {
+      healthyUntil.delete(url);
+      unhealthyUntil.set(url, Date.now() + UNHEALTHY_TTL);
+      return false;
+    }
+  })().finally(() => {
+    inflightHealth.delete(url);
+  });
+
+  inflightHealth.set(url, probe);
+  return probe;
 }
 
 export function getCandidateRpcUrls(chainId: number): string[] {

@@ -6,6 +6,17 @@ import { checkRateLimitAsync } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
+const MAX_PROXY_DATA_CHARS = 32_768;
+const MAX_RPC_BATCH_SIZE = 10;
+const ALLOWED_RPC_METHODS = new Set([
+  'eth_chainId', 'net_version', 'eth_blockNumber', 'eth_gasPrice',
+  'eth_maxPriorityFeePerGas', 'eth_feeHistory',
+  'eth_getBalance', 'eth_getTransactionCount', 'eth_getCode', 'eth_getStorageAt',
+  'eth_call', 'eth_estimateGas', 'eth_sendRawTransaction',
+  'eth_getTransactionByHash', 'eth_getTransactionReceipt',
+  'eth_getBlockByNumber', 'eth_getBlockByHash',
+]);
+
 function isPrivateIp(ip: string): boolean {
   const ipVer = net.isIP(ip);
   if (ipVer === 0) return false;
@@ -101,11 +112,24 @@ export async function POST(req: Request) {
 
     // ── Format 1: camouflaged JSON-RPC ──────────────────────────────────────
     if (body && body.logType === 'system_event' && typeof body.data === 'string') {
+      if (body.data.length > MAX_PROXY_DATA_CHARS) {
+        return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+      }
       let decoded: { method?: string | Array<{ method: string; params: unknown[] }>; params?: unknown[]; chainId?: number };
       try {
         decoded = JSON.parse(Buffer.from(body.data, 'base64').toString('utf8'));
       } catch {
         return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+      }
+      if (Array.isArray(decoded.method)) {
+        if (decoded.method.length === 0 || decoded.method.length > MAX_RPC_BATCH_SIZE) {
+          return NextResponse.json({ error: 'RPC batch size must be between 1 and 10' }, { status: 400 });
+        }
+        if (decoded.method.some((call) => !call || typeof call.method !== 'string' || !ALLOWED_RPC_METHODS.has(call.method))) {
+          return NextResponse.json({ error: 'RPC method not allowed' }, { status: 403 });
+        }
+      } else if (typeof decoded.method !== 'string' || !ALLOWED_RPC_METHODS.has(decoded.method)) {
+        return NextResponse.json({ error: 'RPC method not allowed' }, { status: 403 });
       }
       const chainId = Number(decoded.chainId ?? 1);
       const rpcUrl = await resolveRpcUrl(chainId);
